@@ -444,6 +444,11 @@ class MainWindow(QMainWindow):
 
         options_row.addStretch()
 
+        self.btn_search_media = QPushButton("⌕  Search")
+        self.btn_search_media.setObjectName("quietButton")
+        self.btn_search_media.clicked.connect(self.open_search)
+        options_row.addWidget(self.btn_search_media)
+
         self.btn_fetch_info = QPushButton("Analyze links")
         self.btn_fetch_info.setObjectName("quietButton")
         self.btn_fetch_info.clicked.connect(self.fetch_info)
@@ -731,8 +736,8 @@ class MainWindow(QMainWindow):
             play_button.setObjectName("quietButton")
             play_button.setToolTip("Play this file")
             play_button.clicked.connect(
-                lambda checked=False, path=file_path, media_title=title:
-                self.player.load_file(path, media_title)
+                lambda checked=False, selected_record=record:
+                self._play_record_from_collection(selected_record, self.db.get_all_downloads())
             )
             self.queue_table.setCellWidget(row, 5, play_button)
 
@@ -913,24 +918,47 @@ class MainWindow(QMainWindow):
                 play = QPushButton("▶")
                 play.setObjectName("quietButton")
                 play.clicked.connect(
-                    lambda checked=False, path=file_path, media_title=title:
-                    self.player.load_file(path, media_title)
+                    lambda checked=False, selected_record=record:
+                    self._play_record_from_collection(selected_record, self.db.get_all_downloads())
                 )
                 self.library_table.setCellWidget(library_row, 3, play)
 
         self._filter_media_views(self.global_search.text() if hasattr(self, "global_search") else "")
 
+    def _play_record_from_collection(self, selected_record, records):
+        """Play a selected item and keep the remaining collection as the player queue."""
+        playable = [
+            record for record in records
+            if len(record) > 8
+            and record[8] == "completed"
+            and record[5]
+            and os.path.isfile(record[5])
+        ]
+        selected_id = selected_record[0]
+        selected_index = next(
+            (index for index, record in enumerate(playable) if record[0] == selected_id),
+            -1
+        )
+        if selected_index < 0 and selected_record[5] and os.path.isfile(selected_record[5]):
+            playable.insert(0, selected_record)
+            selected_index = 0
+
+        if selected_index < 0:
+            QMessageBox.information(self, "Media unavailable", "This media file is no longer available.")
+            return
+        self.player.set_queue(playable, selected_index)
+
     def _play_from_history(self, row, column):
         item = self.history_table.item(row, 0)
         if item:
             record = item.data(Qt.ItemDataRole.UserRole)
-            self.player.load_file(record[5], record[2])
+            self._play_record_from_collection(record, self.db.get_all_downloads())
 
     def _play_library_row(self, row, column):
         item = self.library_table.item(row, 0)
         if item:
             record = item.data(Qt.ItemDataRole.UserRole)
-            self.player.load_file(record[5], record[2])
+            self._play_record_from_collection(record, self.db.get_all_downloads())
 
     def _delete_history(self):
         rows = sorted(
@@ -1144,14 +1172,20 @@ class MainWindow(QMainWindow):
         self._load_playlist_items()
 
     def _play_playlist_item(self, item):
-        record = item.data(Qt.ItemDataRole.UserRole)
-        self.player.load_file(record[5], record[2])
+        selected_record = item.data(Qt.ItemDataRole.UserRole)
+        records = self.db.get_playlist_items(self.current_playlist_id) if self.current_playlist_id else []
+        self._play_record_from_collection(selected_record, records)
 
     def _play_all_playlist(self):
-        if self.pl_items.count() == 0:
+        if not self.current_playlist_id:
             return
-        record = self.pl_items.item(0).data(Qt.ItemDataRole.UserRole)
-        self.player.load_file(record[5], record[2])
+        records = self.db.get_playlist_items(self.current_playlist_id)
+        first_available = next(
+            (record for record in records if record[5] and os.path.isfile(record[5])),
+            None
+        )
+        if first_available:
+            self._play_record_from_collection(first_available, records)
 
     # ------------------------------------------------------------------
     # Utilities
@@ -1197,6 +1231,12 @@ class MainWindow(QMainWindow):
                 return f"{value:.1f} {unit}" if unit != "B" else f"{int(value)} B"
             value /= 1024
         return f"{value:.1f} TB"
+
+
+    def closeEvent(self, event):
+        if hasattr(self, "player"):
+            self.player.save_state()
+        super().closeEvent(event)
 
 
 def main():

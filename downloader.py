@@ -125,8 +125,11 @@ class SearchWorker(QThread):
                 info = ydl.extract_info(search_query, download=False)
                 results = []
                 for e in (info.get('entries') or []):
+                    candidate_url = e.get('webpage_url') or e.get('original_url') or e.get('url')
+                    if not isinstance(candidate_url, str) or not candidate_url.startswith(("http://", "https://")):
+                        candidate_url = f"https://www.youtube.com/watch?v={e.get('id')}"
                     results.append({
-                        'url': e.get('url') or f"https://www.youtube.com/watch?v={e.get('id')}",
+                        'url': candidate_url,
                         'title': e.get('title', ''),
                         'duration': e.get('duration'),
                         'thumbnail': e.get('thumbnail'),

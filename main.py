@@ -560,8 +560,8 @@ class MainWindow(QMainWindow):
         self.url_input.setPlainText("\n".join(item["url"] for item in selected))
         first = selected[0]
         self.fmt_combo.setCurrentText(first.get("fmt", "mp4").upper())
-        self.quality_combo.setCurrentText(first.get("quality", "best").replace("p", "").capitalize()
-                                          if first.get("quality", "best") != "best" else "Best")
+        selected_quality = str(first.get("quality", "best")).lower().replace("p", "")
+        self.quality_combo.setCurrentText("Best" if selected_quality == "best" else f"{selected_quality}p")
         self._navigate(0)
 
     def fetch_info(self):

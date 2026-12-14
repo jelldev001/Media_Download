@@ -453,6 +453,21 @@ class PlayerWidget(QWidget):
 
 
 
+class FullscreenVideoWidget(QVideoWidget):
+    """QVideoWidget with predictable keyboard and mouse fullscreen controls."""
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape and self.isFullScreen():
+            self.setFullScreen(False)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        self.setFullScreen(not self.isFullScreen())
+        event.accept()
+
+
 class VideoPlayerPage(QWidget):
     """Video playback page sharing the application's existing QMediaPlayer."""
 
@@ -521,7 +536,7 @@ class VideoPlayerPage(QWidget):
         empty_layout.addWidget(empty_hint)
         self.preview_stack.addWidget(self.empty_panel)
 
-        self.video_widget = QVideoWidget()
+        self.video_widget = FullscreenVideoWidget()
         self.video_widget.setMinimumSize(640, 360)
         self.video_widget.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
         self.video_widget.setStyleSheet("background:#050606;")
@@ -586,11 +601,15 @@ class VideoPlayerPage(QWidget):
         if status == QMediaPlayer.MediaStatus.LoadingMedia:
             self.status_label.setText("Loading video…")
         elif status == QMediaPlayer.MediaStatus.LoadedMedia:
-            self.status_label.setText("Video ready · use the player bar below.")
+            self.status_label.setText(
+                "Video ready · use the player bar below. Double-click or press Esc to exit fullscreen."
+            )
         elif status == QMediaPlayer.MediaStatus.BufferingMedia:
             self.status_label.setText("Buffering video…")
         elif status == QMediaPlayer.MediaStatus.BufferedMedia:
-            self.status_label.setText("Video ready · use the player bar below.")
+            self.status_label.setText(
+                "Video ready · use the player bar below. Double-click or press Esc to exit fullscreen."
+            )
         elif status == QMediaPlayer.MediaStatus.EndOfMedia:
             self.status_label.setText("Playback finished.")
         elif status == QMediaPlayer.MediaStatus.InvalidMedia:

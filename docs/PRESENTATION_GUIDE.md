@@ -66,7 +66,7 @@
 6. ເປີດ Player ເພື່ອສາທິດ Play/Pause, seek ແລະ volume.
 7. ເປີດ Playlists ເພື່ອອະທິບາຍການຈັດກຸ່ມສື່.
 
-**ຂໍ້ຄວນລະວັງ:** ກ່ອນສາທິດຈິງ ຕ້ອງກວດຈຸດທີ່ລະບຸໃນ docs/PROJECT_REPORT.md ຫົວຂໍ້ “ຂໍ້ຈຳກັດ ແລະ ຈຸດທີ່ຄວນກວດກ່ອນສາທິດ”, ໂດຍສະເພາະການອັບເດດ History ຫຼັງ download ສຳເລັດ.
+**ຂໍ້ຄວນລະວັງ:** ຫຼັງມີການແກ້ callback ປຸ່ມ Play ແລະ ການ restore Player ແລ້ວ ຄວນທົດສອບ download → History → ກົດ Play ແລະ ທົດສອບປິດ/ເປີດ app ທັງກໍລະນີກຳລັງຫຼິ້ນ ແລະ paused. ກວດ FFmpeg ກ່ອນທົດສອບ MP3. ລາຍລະອຽດຈຸດທີ່ຍັງຄວນກວດຢູ່ docs/PROJECT_REPORT.md.
 
 ---
 

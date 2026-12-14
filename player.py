@@ -456,6 +456,10 @@ class PlayerWidget(QWidget):
 class FullscreenVideoWidget(QVideoWidget):
     """QVideoWidget with predictable keyboard and mouse fullscreen controls."""
 
+    def __init__(self):
+        super().__init__()
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape and self.isFullScreen():
             self.setFullScreen(False)
@@ -624,6 +628,8 @@ class VideoPlayerPage(QWidget):
 
     def _toggle_fullscreen(self):
         self.video_widget.setFullScreen(not self.video_widget.isFullScreen())
+        if self.video_widget.isFullScreen():
+            self.video_widget.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _sync_fullscreen_button(self, is_fullscreen):
         self.fullscreen_button.setText(

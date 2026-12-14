@@ -42,13 +42,19 @@ class Downloader(QThread):
         """เลือก format string ตามที่ผู้ใช้เลือก"""
         if self.fmt == "mp3":
             return "bestaudio/best"
-        # MP4
+        # MP4: prefer H.264/AVC1 video for broad compatibility with Qt and macOS.
+        # Do not fall back to arbitrary MP4, because MP4 is a container and may contain AV1.
         q = self.quality
         if q == "best":
-            return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
+            return (
+                "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a]/"
+                "best[ext=mp4][vcodec^=avc1]"
+            )
         # q เช่น "1080", "720", "480", "360"
-        return (f"bestvideo[height<={q}][ext=mp4]+bestaudio[ext=m4a]/"
-                f"best[height<={q}][ext=mp4]/best")
+        return (
+            f"bestvideo[height<={q}][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a]/"
+            f"best[height<={q}][ext=mp4][vcodec^=avc1]"
+        )
 
     def _progress_hook(self, d):
         if d['status'] == 'downloading':

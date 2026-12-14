@@ -400,7 +400,7 @@ self.settings.setValue(
 
 ໂຄງງານ Velo — Media Downloader ເປັນ Desktop Application ທີ່ລວມການຄົ້ນຫາ, ການປ້ອນ URL, ການເລືອກ format/quality, ການດາວໂຫຼດ, ການບັນທຶກ history, ການຈັດກຸ່ມ Playlist ແລະ ການຫຼິ້ນ local media ໄວ້ໃນໂປຣແກຣມດຽວ.
 
-ການພັດທະນານີ້ໄດ້ນຳໃຊ້ຄວາມຮູ້ Python, GUI programming, Threading, SQLite ແລະ Multimedia playback. ໂຄງສ້າງທີ່ແຍກໄຟລ໌ຕາມໜ້າທີ່ຊ່ວຍໃຫ້ສາມາດພັດທະນາຕໍ່ໄດ້. ໃນຂັ້ນຕໍ່ໄປຄວນປັບປຸງ error handling, ການກູ້ playback state, ການບັນທຶກ metadata ໃຫ້ຄົບ ແລະ ເພີ່ມ automated tests.
+ການພັດທະນານີ້ໄດ້ນຳໃຊ້ຄວາມຮູ້ Python, GUI programming, Threading, SQLite ແລະ Multimedia playback. ໂຄງສ້າງທີ່ແຍກໄຟລ໌ຕາມໜ້າທີ່ຊ່ວຍໃຫ້ສາມາດພັດທະນາຕໍ່ໄດ້. ໃນຂັ້ນຕໍ່ໄປຄວນປັບປຸງ error handling, ການບັນທຶກ metadata ໃຫ້ຄົບ ແລະ ເພີ່ມ automated tests ເພື່ອຢືນຢັນການເຮັດວຽກ.
 
 ---
 

@@ -618,13 +618,24 @@ class VideoPlayerPage(QWidget):
             self.status_label.setText("Playback finished.")
         elif status == QMediaPlayer.MediaStatus.InvalidMedia:
             self.status_label.setText(
-                "This video could not be opened. Check the file and supported codecs."
+                "Video format is not supported. Try an H.264 (AVC1) MP4 file."
             )
 
     def _on_player_error(self, error, error_string):
-        if self.current_is_video:
-            message = error_string or "The video could not be played."
-            self.status_label.setText(f"Playback error · {message}")
+        if not self.current_is_video:
+            return
+
+        details = error_string or "The video could not be played."
+        normalized = details.lower()
+        if "av1" in normalized or "pixel format" in normalized:
+            message = (
+                "This file uses AV1 or an unsupported video stream. "
+                "Use an H.264 (AVC1) MP4 file, or download it again with the "
+                "updated MP4 format selector."
+            )
+        else:
+            message = details
+        self.status_label.setText(f"Playback error · {message}")
 
     def _toggle_fullscreen(self):
         self.video_widget.setFullScreen(not self.video_widget.isFullScreen())

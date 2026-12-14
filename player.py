@@ -1,15 +1,19 @@
 import json
 import os
 
-from PyQt6.QtCore import QUrl, Qt, QTimer, QSettings
+from PyQt6.QtCore import QUrl, Qt, QTimer, QSettings, pyqtSignal
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
+from PyQt6.QtMultimediaWidgets import QVideoWidget
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QSlider, QLabel
+    QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QSlider, QLabel,
+    QFrame, QStackedWidget
 )
 
 
 class PlayerWidget(QWidget):
     """Persistent compact player with queue navigation and resume position."""
+
+    mediaChanged = pyqtSignal(str, str, bool)
 
     def __init__(self):
         super().__init__()
@@ -24,6 +28,7 @@ class PlayerWidget(QWidget):
 
         self.current_file = None
         self.current_title = ""
+        self.is_video = False
         self.queue = []
         self.current_index = -1
         self._pending_seek = None
@@ -226,6 +231,8 @@ class PlayerWidget(QWidget):
         self.current_index = index
         self.current_file = track["path"]
         self.current_title = track["title"]
+        self.is_video = self.is_video_file(self.current_file)
+        self.art_label.setText("▶" if self.is_video else "♫")
         self._pending_seek = max(0, int(restore_position or 0))
         self._restoring = restore_position > 0
 
@@ -243,6 +250,7 @@ class PlayerWidget(QWidget):
         )
 
         self.player.setSource(QUrl.fromLocalFile(self.current_file))
+        self.mediaChanged.emit(self.current_file, self.current_title, self.is_video)
         self._auto_play_after_load = auto_play
         self.player.play() if auto_play else self.player.pause()
         self.timer.start()
@@ -425,6 +433,14 @@ class PlayerWidget(QWidget):
         self._save_state()
 
     @staticmethod
+    def is_video_file(path):
+        """Return True for common local video formats supported by Qt's backend."""
+        extension = os.path.splitext(str(path or ""))[1].lower()
+        return extension in {
+            ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".mpeg", ".mpg"
+        }
+
+    @staticmethod
     def _fmt(milliseconds):
         if milliseconds <= 0:
             return "0:00"
@@ -434,3 +450,188 @@ class PlayerWidget(QWidget):
         if hours:
             return f"{hours}:{minutes:02d}:{seconds:02d}"
         return f"{minutes}:{seconds:02d}"
+
+
+
+class FullscreenVideoWidget(QVideoWidget):
+    """QVideoWidget with predictable keyboard and mouse fullscreen controls."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape and self.isFullScreen():
+            self.setFullScreen(False)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        self.setFullScreen(not self.isFullScreen())
+        event.accept()
+
+
+class VideoPlayerPage(QWidget):
+    """Video playback page sharing the application's existing QMediaPlayer."""
+
+    backRequested = pyqtSignal()
+
+    def __init__(self, media_player):
+        super().__init__()
+        self.setObjectName("videoPlayerPage")
+        self.media_player = media_player
+        self.current_is_video = False
+        self.current_path = ""
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(30, 26, 30, 24)
+        root.setSpacing(16)
+
+        header = QHBoxLayout()
+        heading = QVBoxLayout()
+        heading.setSpacing(5)
+
+        eyebrow = QLabel("NOW PLAYING")
+        eyebrow.setStyleSheet(
+            "color:#91a27e;font-size:10px;font-weight:800;letter-spacing:1.4px;"
+        )
+        self.title_label = QLabel("Video Player")
+        self.title_label.setObjectName("videoPageTitle")
+        self.detail_label = QLabel("Choose a video from your library or download queue.")
+        self.detail_label.setObjectName("videoPageDetail")
+        heading.addWidget(eyebrow)
+        heading.addWidget(self.title_label)
+        heading.addWidget(self.detail_label)
+        header.addLayout(heading, 1)
+
+        self.fullscreen_button = QPushButton("⛶  Fullscreen")
+        self.fullscreen_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fullscreen_button.clicked.connect(self._toggle_fullscreen)
+        header.addWidget(self.fullscreen_button, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self.back_button = QPushButton("←  Back")
+        self.back_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.back_button.clicked.connect(self.backRequested.emit)
+        header.addWidget(self.back_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        root.addLayout(header)
+
+        surface = QFrame()
+        surface.setObjectName("videoSurface")
+        surface_layout = QVBoxLayout(surface)
+        surface_layout.setContentsMargins(1, 1, 1, 1)
+
+        self.preview_stack = QStackedWidget()
+        self.empty_panel = QWidget()
+        empty_layout = QVBoxLayout(self.empty_panel)
+        empty_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_icon = QLabel("▶")
+        empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_icon.setStyleSheet("color:#c4fb59;font-size:46px;font-weight:700;")
+        empty_title = QLabel("Your video will appear here")
+        empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_title.setStyleSheet("color:#e8eee5;font-size:17px;font-weight:700;")
+        empty_hint = QLabel("Play an MP4 from Downloads, My library or History.")
+        empty_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_hint.setStyleSheet("color:#87918a;font-size:12px;")
+        empty_layout.addWidget(empty_icon)
+        empty_layout.addSpacing(8)
+        empty_layout.addWidget(empty_title)
+        empty_layout.addWidget(empty_hint)
+        self.preview_stack.addWidget(self.empty_panel)
+
+        self.video_widget = FullscreenVideoWidget()
+        self.video_widget.setMinimumSize(640, 360)
+        self.video_widget.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
+        self.video_widget.setStyleSheet("background:#050606;")
+        self.video_widget.fullScreenChanged.connect(self._sync_fullscreen_button)
+        self.preview_stack.addWidget(self.video_widget)
+        surface_layout.addWidget(self.preview_stack)
+        root.addWidget(surface, 1)
+
+        footer = QHBoxLayout()
+        self.status_label = QLabel("Ready · playback controls are in the player bar below.")
+        self.status_label.setObjectName("videoStatus")
+        footer.addWidget(self.status_label, 1)
+        audio_hint = QLabel("VIDEO · AUDIO · SEEK · VOLUME")
+        audio_hint.setStyleSheet(
+            "color:#69756d;font-size:9px;font-weight:800;letter-spacing:1px;"
+        )
+        footer.addWidget(audio_hint)
+        root.addLayout(footer)
+
+        self.setStyleSheet("""
+            #videoPlayerPage { background:#101212; }
+            QLabel#videoPageTitle {
+                color:#f2f4ef;font-size:27px;font-weight:750;
+            }
+            QLabel#videoPageDetail { color:#929c94;font-size:12px; }
+            QFrame#videoSurface {
+                background:#050606;border:1px solid #2c3430;border-radius:13px;
+            }
+            QLabel#videoStatus { color:#9ca79e;font-size:11px; }
+            QPushButton {
+                background:#202624;color:#dce2da;border:1px solid #303936;
+                border-radius:8px;padding:9px 13px;font-weight:600;
+            }
+            QPushButton:hover { background:#2d3531;border-color:#465149; }
+        """)
+
+        self.media_player.setVideoOutput(self.video_widget)
+        self.media_player.mediaStatusChanged.connect(self._on_media_status)
+        self.media_player.errorOccurred.connect(self._on_player_error)
+
+    def set_media(self, path, title, is_video):
+        self.current_path = path or ""
+        self.current_is_video = bool(is_video)
+        if not self.current_is_video:
+            self.title_label.setText("Video Player")
+            self.detail_label.setText("Audio is playing in the mini player.")
+            self.preview_stack.setCurrentWidget(self.empty_panel)
+            self.status_label.setText(
+                "This is an audio file · playback continues in the player bar below."
+            )
+            return
+
+        self.title_label.setText(title or os.path.basename(self.current_path))
+        self.detail_label.setText(os.path.basename(self.current_path))
+        self.preview_stack.setCurrentWidget(self.video_widget)
+        self.status_label.setText("Loading video…")
+
+    def _on_media_status(self, status):
+        if not self.current_is_video:
+            return
+
+        if status == QMediaPlayer.MediaStatus.LoadingMedia:
+            self.status_label.setText("Loading video…")
+        elif status == QMediaPlayer.MediaStatus.LoadedMedia:
+            self.status_label.setText(
+                "Video ready · use the player bar below. Double-click or press Esc to exit fullscreen."
+            )
+        elif status == QMediaPlayer.MediaStatus.BufferingMedia:
+            self.status_label.setText("Buffering video…")
+        elif status == QMediaPlayer.MediaStatus.BufferedMedia:
+            self.status_label.setText(
+                "Video ready · use the player bar below. Double-click or press Esc to exit fullscreen."
+            )
+        elif status == QMediaPlayer.MediaStatus.EndOfMedia:
+            self.status_label.setText("Playback finished.")
+        elif status == QMediaPlayer.MediaStatus.InvalidMedia:
+            self.status_label.setText(
+                "This video could not be opened. Check the file and supported codecs."
+            )
+
+    def _on_player_error(self, error, error_string):
+        if self.current_is_video:
+            message = error_string or "The video could not be played."
+            self.status_label.setText(f"Playback error · {message}")
+
+    def _toggle_fullscreen(self):
+        self.video_widget.setFullScreen(not self.video_widget.isFullScreen())
+        if self.video_widget.isFullScreen():
+            self.video_widget.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _sync_fullscreen_button(self, is_fullscreen):
+        self.fullscreen_button.setText(
+            "⛶  Exit fullscreen" if is_fullscreen else "⛶  Fullscreen"
+        )

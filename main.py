@@ -250,7 +250,6 @@ class MainWindow(QMainWindow):
             QWidget {
                 background: #101212;
                 color: #e8eae7;
-                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
                 font-size: 13px;
             }
             QMainWindow, #appRoot, #pageStack { background: #101212; }
@@ -395,7 +394,7 @@ class MainWindow(QMainWindow):
             QListWidget::item:selected { background: #293326; color: #d6f5a1; }
             QProgressBar {
                 background: #303735; border: 0; border-radius: 2px; min-height: 5px;
-                max-height: 5px; text-visible: false;
+                max-height: 5px;
             }
             QProgressBar::chunk { background: #c4fb59; border-radius: 2px; }
         """)

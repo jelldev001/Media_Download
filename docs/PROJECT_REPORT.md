@@ -205,7 +205,7 @@ flowchart TD
 3. QMediaPlayer ໂຫຼດໄຟລ໌ຜ່ານ local file URL.
 4. ຜູ້ໃຊ້ຄວບຄຸມ Play/Pause, Previous/Next, seek ແລະ volume.
 5. ໂປຣແກຣມບັນທຶກ current file, queue, index ແລະ position ຜ່ານ QSettings.
-6. ເມື່ອເປີດໂປຣແກຣມອີກຄັ້ງ ລະບົບຈະພະຍາຍາມກູ້ queue ແລະ position ທີ່ບັນທຶກໄວ້; ຕາມ code ປັດຈຸບັນຈະກູ້ມາໃນສະຖານະ paused.
+6. ເມື່ອເປີດໂປຣແກຣມອີກຄັ້ງ ລະບົບຈະພະຍາຍາມກູ້ queue, position ແລະ playback state: ຖ້າກ່ອນປິດກຳລັງຫຼິ້ນຈະຫຼິ້ນຕໍ່ຈາກຈຸດເກົ່າ, ແຕ່ຖ້າກ່ອນປິດເປັນ paused ຈະກູ້ມາໃນສະຖານະ paused.
 
 ---
 
@@ -385,15 +385,14 @@ self.settings.setValue(
 
 ## 10. ຂໍ້ຈຳກັດ ແລະ ຈຸດທີ່ຄວນກວດກ່ອນສາທິດ
 
-ຈາກການກວດ source code ແລະ ການປັບປຸງໃນ branch ນີ້ ພົບວ່າມີການແກ້ສອງຈຸດ: callback ປຸ່ມ Play ຫຼັງ download ໃຫ້ໃຊ້ record ທີ່ຖືກ insert ລົງ SQLite ຈິງ, ແລະ Player ກູ້ຄືນສະຖານະຫຼິ້ນຈາກ was_playing. ຈຸດທີ່ຍັງຄວນທົດສອບ/ປັບປຸງມີ:
+ໃນ PR ນີ້ໄດ້ແກ້ສອງຈຸດຈາກ code review: (1) callback ປຸ່ມ Play ຈະໃຊ້ record ທີ່ຫາກບັນທຶກລົງ SQLite ແລ້ວ ແທນຕົວແປທີ່ບໍ່ມີໃນ scope, ແລະ (2) Player ອ່ານ was_playing ເພື່ອກູ້ສະຖານະການຫຼິ້ນ. ຍັງມີຈຸດທີ່ຄວນກວດ/ປັບປຸງດັ່ງນີ້:
 
 1. **FFmpeg:** ບໍ່ຢູ່ໃນ requirements.txt ແຕ່ downloader ເອີ້ນໃຊ້ FFmpeg postprocessor ສຳລັບ MP3 ແລະ ການລວມ stream. ຕ້ອງຕິດຕັ້ງ FFmpeg ແຍກໃນ operating system ແລະ ກວດວ່າເອີ້ນໃຊ້ໄດ້.
-3. **FFmpeg:** ບໍ່ຢູ່ໃນ requirements.txt ແຕ່ downloader ເອີ້ນໃຊ້ FFmpeg postprocessor ສຳລັບ MP3 ແລະ ການລວມ stream. ຕ້ອງກວດໃຫ້ມີໃນເຄື່ອງ.
-4. **Analyze links:** ເມື່ອປ້ອນຫຼາຍ URL ຟັງຊັນນີ້ວິເຄາະພຽງ URL ທຳອິດ.
-5. **ຂໍ້ມູນ thumbnail/duration:** database ມີ field ຮອງຮັບ ແຕ່ download flow ປັດຈຸບັນບັນທຶກ thumbnail ເປັນຄ່າຫວ່າງ ແລະ duration ເປັນ 0.
-6. **ສະພາບ Internet ແລະຂໍ້ຈຳກັດຕົ້ນທາງ:** ການຄົ້ນຫາ/ດາວໂຫຼດຈຳເປັນຕ້ອງມີ Internet ແລະ ຂຶ້ນກັບວ່າຕົ້ນທາງອະນຸຍາດໃຫ້ດຶງສື່ໄດ້ຫຼືບໍ່.
+2. **Analyze links:** ເມື່ອປ້ອນຫຼາຍ URL ຟັງຊັນນີ້ວິເຄາະພຽງ URL ທຳອິດ.
+3. **ຂໍ້ມູນ thumbnail/duration:** database ມີ field ຮອງຮັບ ແຕ່ download flow ປັດຈຸບັນບັນທຶກ thumbnail ເປັນຄ່າຫວ່າງ ແລະ duration ເປັນ 0.
+4. **ສະພາບ Internet ແລະຂໍ້ຈຳກັດຕົ້ນທາງ:** ການຄົ້ນຫາ/ດາວໂຫຼດຈຳເປັນຕ້ອງມີ Internet ແລະ ຂຶ້ນກັບວ່າຕົ້ນທາງອະນຸຍາດໃຫ້ດຶງສື່ໄດ້ຫຼືບໍ່.
 
-**ຄຳແນະນຳ:** ກ່ອນນຳສະເໜີ ໃຫ້ທົດສອບ download MP4/MP3 ແລະ ການບັນທຶກ History ຈາກເຄື່ອງຈິງ; ຢ່າອ້າງວ່າ test case ໃດຜ່ານ ຖ້າຍັງບໍ່ໄດ້ທົດສອບ.
+**ຄຳແນະນຳ:** ກ່ອນນຳສະເໜີ ໃຫ້ທົດສອບ download MP4/MP3, ປຸ່ມ Play ຫຼັງ download ສຳເລັດ, ການກູ້ playback state ທັງກໍລະນີ playing/paused ແລະ ການບັນທຶກ History ຈາກເຄື່ອງຈິງ. ຢ່າອ້າງວ່າ test case ໃດຜ່ານ ຖ້າຍັງບໍ່ໄດ້ທົດສອບ.
 
 ---
 

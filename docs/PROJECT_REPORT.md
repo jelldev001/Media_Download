@@ -378,6 +378,8 @@ self.settings.setValue(
 | 8 | ຫຼິ້ນຈາກ Library | ເປີດ local media ໄດ້ | [ຕື່ມ] |
 | 9 | ສ້າງ Playlist ແລະ ເພີ່ມລາຍການ | ສະແດງ Playlist items | [ຕື່ມ] |
 | 10 | ປິດ app ໃນຂະນະ Player ກຳລັງຫຼິ້ນ ແລ້ວເປີດໃໝ່ | ກູ້ໄຟລ໌ ແລະ ຕຳແໜ່ງ ແລະ ຫຼິ້ນຕໍ່ | [ຕື່ມ] |
+| 11 | ປິດ app ໃນຂະນະ Player ເປັນ paused ແລ້ວເປີດໃໝ່ | ກູ້ຕຳແໜ່ງເກົ່າ ແລະ ຍັງ paused | [ຕື່ມ] |
+| 12 | ກົດ Play ຈາກ download row ຫຼັງ download ສຳເລັດ | ເປີດ local media ໄດ້ ແລະ ໃຊ້ player queue ໄດ້ | [ຕື່ມ] |
 
 ---
 

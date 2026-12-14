@@ -146,6 +146,75 @@ class SearchWorker(QThread):
             self.error.emit(str(e))
 
 
+class PreviewWorker(QThread):
+    """Resolve a playable audio stream URL without downloading the media file."""
+
+    resolved = pyqtSignal(dict)
+    error = pyqtSignal(str)
+
+    def __init__(self, url):
+        super().__init__()
+        self.url = url
+
+    def run(self):
+        try:
+            options = {
+                'quiet': True,
+                'no_warnings': True,
+                'skip_download': True,
+                'noplaylist': True,
+                'format': 'bestaudio[ext=m4a]/bestaudio/best',
+                'socket_timeout': 10,
+                'retries': 1,
+                'extractor_retries': 1,
+            }
+            with yt_dlp.YoutubeDL(options) as ydl:
+                info = ydl.extract_info(self.url, download=False)
+
+            if not info:
+                raise RuntimeError("No media information was returned.")
+
+            if info.get('entries'):
+                info = next((entry for entry in info['entries'] if entry), None)
+            if not info:
+                raise RuntimeError("No playable media was found.")
+
+            audio_format = None
+            requested_formats = info.get('requested_formats') or []
+            for media_format in requested_formats:
+                if media_format.get('acodec') not in (None, 'none'):
+                    audio_format = media_format
+                    break
+
+            if audio_format is None and info.get('acodec') not in (None, 'none'):
+                audio_format = info
+
+            if audio_format is None:
+                formats = info.get('formats') or []
+                audio_format = next(
+                    (
+                        media_format for media_format in reversed(formats)
+                        if media_format.get('url')
+                        and media_format.get('acodec') not in (None, 'none')
+                    ),
+                    None
+                )
+
+            stream_url = audio_format.get('url') if audio_format else None
+            if not stream_url:
+                raise RuntimeError("The source did not provide a playable audio stream.")
+
+            self.resolved.emit({
+                'url': stream_url,
+                'title': info.get('title') or 'Media preview',
+                'webpage_url': info.get('webpage_url') or self.url,
+                'ext': audio_format.get('ext') or '',
+                'http_headers': audio_format.get('http_headers') or info.get('http_headers') or {},
+            })
+        except Exception as exc:
+            self.error.emit(str(exc))
+
+
 def parse_multi_urls(text):
     """แยก URL หลายอันที่คั่นด้วย , หรือ newline"""
     parts = re.split(r'[\n,]+', text)

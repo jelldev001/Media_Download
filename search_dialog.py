@@ -1,22 +1,26 @@
-from PyQt6.QtCore import Qt, QSize
+from PyQt6.QtCore import Qt, QSize, QThreadPool
+from PyQt6.QtGui import QIcon, QPixmap, QColor
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton,
     QListWidget, QListWidgetItem, QLabel, QComboBox
 )
 
 from downloader import SearchWorker
+from thumbnail_loader import ThumbnailTask
 
 
 class SearchDialog(QDialog):
-    """Search results display title, creator, duration and the exact source URL."""
+    """Search YouTube and display thumbnail previews with source URLs."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Discover media")
         self.resize(820, 600)
-        self.setMinimumSize(680, 460)
+        self.setMinimumSize(520, 420)
         self.results = []
         self.selected = []
+        self._thumbnail_tasks = {}
+        self._items_by_thumbnail = {}
         self._init_ui()
 
     def _init_ui(self):
@@ -47,15 +51,18 @@ class SearchDialog(QDialog):
         """)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 20, 22, 20)
-        layout.setSpacing(13)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(11)
 
         heading = QLabel("Find media")
         heading.setObjectName("heading")
         layout.addWidget(heading)
 
-        hint = QLabel("Search YouTube, review each result URL, then choose what to add to Downloads.")
+        hint = QLabel(
+            "Search YouTube, preview each result, then choose what to add to Downloads."
+        )
         hint.setObjectName("muted")
+        hint.setWordWrap(True)
         layout.addWidget(hint)
 
         search_row = QHBoxLayout()
@@ -72,16 +79,19 @@ class SearchDialog(QDialog):
         format_row.addWidget(QLabel("Format"))
         self.fmt_combo = QComboBox()
         self.fmt_combo.addItems(["mp4", "mp3"])
+        self.fmt_combo.setMaximumWidth(100)
         format_row.addWidget(self.fmt_combo)
         format_row.addWidget(QLabel("Quality"))
         self.quality_combo = QComboBox()
         self.quality_combo.addItems(["best", "1080", "720", "480", "360"])
+        self.quality_combo.setMaximumWidth(110)
         format_row.addWidget(self.quality_combo)
         format_row.addStretch()
         layout.addLayout(format_row)
 
         self.list = QListWidget()
         self.list.setWordWrap(True)
+        self.list.setIconSize(QSize(148, 84))
         layout.addWidget(self.list, 1)
 
         self.status = QLabel("Ready to search")
@@ -109,10 +119,11 @@ class SearchDialog(QDialog):
         if not query:
             return
 
-        self.status.setText("Searching…")
+        self.status.setText("Searching YouTube…")
         self.btn_search.setEnabled(False)
         self.list.clear()
         self.results = []
+        self._items_by_thumbnail.clear()
 
         self.worker = SearchWorker(query)
         self.worker.finished.connect(self._on_results)
@@ -122,6 +133,7 @@ class SearchDialog(QDialog):
     def _on_results(self, results):
         self.results = results
         self.list.clear()
+        self._items_by_thumbnail.clear()
 
         for result in results:
             url = result.get("url") or ""
@@ -135,17 +147,55 @@ class SearchDialog(QDialog):
             item = QListWidgetItem()
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Unchecked)
-            item.setText(
-                f"{title}{duration}  ·  {uploader}\n"
-                f"URL: {url}"
-            )
+            item.setText(f"{title}{duration}  ·  {uploader}\nURL: {url}")
             item.setToolTip(url)
-            item.setSizeHint(QSize(100, 66))
+            item.setSizeHint(QSize(100, 106))
             item.setData(Qt.ItemDataRole.UserRole, result)
+
+            thumbnail_url = result.get("thumbnail")
+            if thumbnail_url:
+                placeholder = QPixmap(148, 84)
+                placeholder.fill(QColor("#252d28"))
+                item.setIcon(QIcon(placeholder))
+                self._items_by_thumbnail.setdefault(thumbnail_url, []).append(item)
+                self._load_thumbnail(thumbnail_url)
+
             self.list.addItem(item)
 
-        self.status.setText(f"{len(results)} results found · source URLs are shown under each title")
+        if results:
+            self.status.setText(
+                f"{len(results)} results found · preview images and source URLs are shown"
+            )
+        else:
+            self.status.setText("No results found. Try another search phrase.")
         self.btn_search.setEnabled(True)
+
+    def _load_thumbnail(self, url):
+        if url in self._thumbnail_tasks:
+            return
+        task = ThumbnailTask(url)
+        task.signals.loaded.connect(self._on_thumbnail_loaded)
+        task.signals.failed.connect(self._on_thumbnail_failed)
+        self._thumbnail_tasks[url] = task
+        QThreadPool.globalInstance().start(task)
+
+    def _on_thumbnail_loaded(self, url, image_data):
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(image_data):
+            self._on_thumbnail_failed(url, "Unsupported image data")
+            return
+        icon = QIcon(pixmap.scaled(
+            self.list.iconSize(),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        ))
+        for item in self._items_by_thumbnail.get(url, []):
+            item.setIcon(icon)
+        self._thumbnail_tasks.pop(url, None)
+
+    def _on_thumbnail_failed(self, url, _error):
+        self._thumbnail_tasks.pop(url, None)
+        self._items_by_thumbnail.pop(url, None)
 
     def _on_error(self, error):
         self.status.setText(f"Search failed: {error}")

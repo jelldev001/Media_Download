@@ -1,0 +1,50 @@
+"""Build the Velo desktop application with PyInstaller on the current OS."""
+import os
+import sys
+from pathlib import Path
+
+import PyInstaller.__main__
+
+ROOT = Path(__file__).resolve().parents[1]
+ASSETS = ROOT / "assets"
+
+
+def main():
+    icon = ASSETS / ("velo.icns" if sys.platform == "darwin" else "velo.ico")
+    if sys.platform.startswith("linux"):
+        icon = ASSETS / "velo.png"
+    if not icon.is_file():
+        raise SystemExit(f"Icon file is missing: {icon}. Run scripts/build_icons.py first.")
+
+    arguments = [
+        str(ROOT / "main.py"),
+        "--noconfirm",
+        "--clean",
+        "--onedir",
+        "--windowed",
+        "--name", "Velo",
+        "--icon", str(icon),
+        "--add-data", f"{ASSETS / 'velo-logo.svg'}{os.pathsep}assets",
+        "--add-data", f"{ASSETS / 'velo.png'}{os.pathsep}assets",
+        "--collect-all", "yt_dlp",
+        "--hidden-import", "PyQt6.QtMultimedia",
+        "--hidden-import", "PyQt6.QtMultimediaWidgets",
+        "--hidden-import", "PyQt6.QtSvg",
+        "--distpath", str(ROOT / "dist"),
+        "--workpath", str(ROOT / "build" / "pyinstaller"),
+        "--specpath", str(ROOT / "build"),
+    ]
+
+    if sys.platform == "darwin":
+        arguments.extend(["--osx-bundle-identifier", "com.jelly.velo"])
+
+    previous_directory = Path.cwd()
+    try:
+        os.chdir(ROOT)
+        PyInstaller.__main__.run(arguments)
+    finally:
+        os.chdir(previous_directory)
+
+
+if __name__ == "__main__":
+    main()

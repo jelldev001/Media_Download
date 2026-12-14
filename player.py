@@ -18,7 +18,7 @@ class PlayerWidget(QWidget):
     def __init__(self):
         super().__init__()
         self.setObjectName("playerBar")
-        self.setMinimumHeight(100)
+        self.setMinimumHeight(86)
 
         self.settings = QSettings("Jelly", "Velo")
         self.player = QMediaPlayer(self)
@@ -85,6 +85,7 @@ class PlayerWidget(QWidget):
         """)
 
         root = QHBoxLayout(self)
+        self.root_layout = root
         root.setContentsMargins(24, 12, 24, 12)
         root.setSpacing(22)
 
@@ -164,6 +165,7 @@ class PlayerWidget(QWidget):
 
         volume_row = QHBoxLayout()
         volume_label = QLabel("◖))")
+        self.volume_label = volume_label
         volume_label.setStyleSheet("color:#a8b1aa;font-size:12px;")
         volume_row.addWidget(volume_label)
 
@@ -176,6 +178,18 @@ class PlayerWidget(QWidget):
         root.addLayout(volume_row, 1)
 
         self._sync_queue_buttons()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        width = event.size().width()
+        compact = width < 900
+        self.art_label.setVisible(width >= 760)
+        self.subtitle_label.setVisible(not compact)
+        self.volume_label.setVisible(not compact)
+        self.vol_slider.setVisible(not compact)
+        self.title_label.setMaximumWidth(150 if compact else 245)
+        self.root_layout.setContentsMargins(12 if compact else 24, 8, 12 if compact else 24, 8)
+        self.root_layout.setSpacing(10 if compact else 22)
 
     def _connect_signals(self):
         self.player.durationChanged.connect(self._on_duration_changed)
@@ -437,7 +451,8 @@ class PlayerWidget(QWidget):
         """Return True for common local video formats supported by Qt's backend."""
         extension = os.path.splitext(str(path or ""))[1].lower()
         return extension in {
-            ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".mpeg", ".mpg"
+            ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".mpeg", ".mpg",
+            ".m2ts", ".mts", ".ts", ".3gp", ".wmv", ".flv", ".ogv", ".vob",
         }
 
     @staticmethod
@@ -541,7 +556,7 @@ class VideoPlayerPage(QWidget):
         self.preview_stack.addWidget(self.empty_panel)
 
         self.video_widget = FullscreenVideoWidget()
-        self.video_widget.setMinimumSize(640, 360)
+        self.video_widget.setMinimumSize(0, 0)
         self.video_widget.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
         self.video_widget.setStyleSheet("background:#050606;")
         self.video_widget.fullScreenChanged.connect(self._sync_fullscreen_button)
@@ -580,6 +595,16 @@ class VideoPlayerPage(QWidget):
         self.media_player.setVideoOutput(self.video_widget)
         self.media_player.mediaStatusChanged.connect(self._on_media_status)
         self.media_player.errorOccurred.connect(self._on_player_error)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        compact = event.size().width() < 900
+        margin = 14 if compact else 30
+        self.layout().setContentsMargins(margin, 18 if compact else 26, margin, 18 if compact else 24)
+        self.title_label.setStyleSheet(
+            "color:#f2f4ef;font-size:21px;font-weight:750;" if compact
+            else "color:#f2f4ef;font-size:27px;font-weight:750;"
+        )
 
     def set_media(self, path, title, is_video):
         self.current_path = path or ""

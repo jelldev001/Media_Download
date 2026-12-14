@@ -1,0 +1,3 @@
+APP_NAME = "Velo"
+APP_VERSION = "0.1.0-beta.1"
+ORGANIZATION_NAME = "Jelly"

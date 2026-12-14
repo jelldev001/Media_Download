@@ -358,7 +358,7 @@ self.settings.setValue(
 )
 ~~~
 
-ໃນ code ປັດຈຸບັນ ເມື່ອ restore ຈະກູ້ຕຳແໜ່ງການຫຼິ້ນກັບມາແຕ່ໃຫ້ Player ຢູ່ໃນສະຖານະ paused. ບໍ່ຄວນອະທິບາຍວ່າມັນ auto-play ຕໍ່ເອງຫຼັງເປີດ app.
+ຫຼັງປັບປຸງ Player ຈະອ່ານຄ່າ was_playing ທີ່ບັນທຶກໄວ້: ຖ້າກ່ອນປິດ app ກຳລັງຫຼິ້ນ ຈະກູ້ໄຟລ໌ແລະຕຳແໜ່ງພ້ອມຫຼິ້ນຕໍ່; ຖ້າກ່ອນປິດເປັນ paused ຈະກູ້ແລະຢຸດໄວ້.
 
 ---
 
@@ -377,16 +377,15 @@ self.settings.setValue(
 | 7 | ເປີດ History ຫຼັງ download | ສະແດງລາຍການທີ່ບັນທຶກ | [ຕື່ມ] |
 | 8 | ຫຼິ້ນຈາກ Library | ເປີດ local media ໄດ້ | [ຕື່ມ] |
 | 9 | ສ້າງ Playlist ແລະ ເພີ່ມລາຍການ | ສະແດງ Playlist items | [ຕື່ມ] |
-| 10 | ປິດ/ເປີດ app ໃໝ່ | ກູ້ຕຳແໜ່ງ player ທີ່ບັນທຶກໄວ້ໃນສະພາບ paused | [ຕື່ມ] |
+| 10 | ປິດ app ໃນຂະນະ Player ກຳລັງຫຼິ້ນ ແລ້ວເປີດໃໝ່ | ກູ້ໄຟລ໌ ແລະ ຕຳແໜ່ງ ແລະ ຫຼິ້ນຕໍ່ | [ຕື່ມ] |
 
 ---
 
 ## 10. ຂໍ້ຈຳກັດ ແລະ ຈຸດທີ່ຄວນກວດກ່ອນສາທິດ
 
-ຈາກການກວດ source code ຂອງ branch main ທີ່ໃຊ້ຈັດທຳເອກະສານ ພົບຈຸດທີ່ຄວນທົດສອບ/ແກ້ໄຂ:
+ຈາກການກວດ source code ແລະ ການປັບປຸງໃນ branch ນີ້ ພົບວ່າມີການແກ້ສອງຈຸດ: callback ປຸ່ມ Play ຫຼັງ download ໃຫ້ໃຊ້ record ທີ່ຖືກ insert ລົງ SQLite ຈິງ, ແລະ Player ກູ້ຄືນສະຖານະຫຼິ້ນຈາກ was_playing. ຈຸດທີ່ຍັງຄວນທົດສອບ/ປັບປຸງມີ:
 
-1. **ຈຸດທີ່ປຸ່ມ Play ຫຼັງດາວໂຫຼດສຳເລັດ:** ໃນ main.py ຟັງຊັນ _on_finished ມີ lambda ອ້າງອີງຕົວແປ record ທີ່ບໍ່ໄດ້ກຳນົດໃນ scope ນັ້ນ. ຈຸດນີ້ອາດເຮັດໃຫ້ callback ເກີດ NameError ເມື່ອ download ສຳເລັດ. ຄວນແກ້ແລະທົດສອບກ່ອນສາທິດ.
-2. **ການກູ້ສະຖານະ Player:** ລະບົບບັນທຶກ was_playing ແຕ່ຟັງຊັນ restore ເອີ້ນ player ດ້ວຍ auto_play=False. ດັ່ງນັ້ນຈະກູ້ຕຳແໜ່ງແລ້ວຢຸດໄວ້, ບໍ່ໄດ້ຫຼິ້ນຕໍ່ອັດຕະໂນມັດ.
+1. **FFmpeg:** ບໍ່ຢູ່ໃນ requirements.txt ແຕ່ downloader ເອີ້ນໃຊ້ FFmpeg postprocessor ສຳລັບ MP3 ແລະ ການລວມ stream. ຕ້ອງຕິດຕັ້ງ FFmpeg ແຍກໃນ operating system ແລະ ກວດວ່າເອີ້ນໃຊ້ໄດ້.
 3. **FFmpeg:** ບໍ່ຢູ່ໃນ requirements.txt ແຕ່ downloader ເອີ້ນໃຊ້ FFmpeg postprocessor ສຳລັບ MP3 ແລະ ການລວມ stream. ຕ້ອງກວດໃຫ້ມີໃນເຄື່ອງ.
 4. **Analyze links:** ເມື່ອປ້ອນຫຼາຍ URL ຟັງຊັນນີ້ວິເຄາະພຽງ URL ທຳອິດ.
 5. **ຂໍ້ມູນ thumbnail/duration:** database ມີ field ຮອງຮັບ ແຕ່ download flow ປັດຈຸບັນບັນທຶກ thumbnail ເປັນຄ່າຫວ່າງ ແລະ duration ເປັນ 0.

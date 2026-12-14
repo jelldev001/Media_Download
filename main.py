@@ -14,7 +14,7 @@ from PyQt6.QtWidgets import (
 
 from downloader import Downloader, InfoFetcher, parse_multi_urls
 from database import Database
-from player import PlayerWidget
+from player import PlayerWidget, VideoPlayerPage
 from search_dialog import SearchDialog
 
 
@@ -40,6 +40,7 @@ class MainWindow(QMainWindow):
         self.queue_filter = "all"
         self.nav_buttons = {}
         self.filter_buttons = {}
+        self._last_content_page = 0
 
         self._init_ui()
         self._load_history()
@@ -88,6 +89,12 @@ class MainWindow(QMainWindow):
 
         content.addWidget(header)
 
+        # One shared QMediaPlayer powers both the compact bar and video page.
+        self.player = PlayerWidget()
+        self.video_page = VideoPlayerPage(self.player.player)
+        self.video_page.backRequested.connect(self._return_to_previous_page)
+        self.player.mediaChanged.connect(self._on_media_changed)
+
         self.pages = QStackedWidget()
         self.pages.setObjectName("pageStack")
         self.pages.addWidget(self._build_download_tab())   # 0 Downloads
@@ -95,9 +102,9 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self._build_history_tab())    # 2 History
         self.pages.addWidget(self._build_discover_tab())   # 3 Discover
         self.pages.addWidget(self._build_playlist_tab())   # 4 Playlists
+        self.pages.addWidget(self.video_page)               # 5 Video Player
         content.addWidget(self.pages, 1)
 
-        self.player = PlayerWidget()
         content.addWidget(self.player)
 
         content_widget = QWidget()
@@ -106,6 +113,15 @@ class MainWindow(QMainWindow):
 
         self._apply_theme()
         self._navigate(0)
+        # Restore the correct page when the previous session ended on a video.
+        if self.player.current_file:
+            self.video_page.set_media(
+                self.player.current_file,
+                self.player.current_title,
+                self.player.is_video,
+            )
+            if self.player.is_video:
+                self._navigate(5)
 
     def _build_sidebar(self):
         sidebar = QFrame()
@@ -143,6 +159,7 @@ class MainWindow(QMainWindow):
             ("◷", "History", 2),
             ("⌕", "Discover", 3),
             ("♫", "Playlists", 4),
+            ("▣", "Video Player", 5),
         ]
         for icon, label, index in nav_items:
             button = QPushButton(f"{icon}    {label}")
@@ -212,9 +229,21 @@ class MainWindow(QMainWindow):
         return sidebar
 
     def _navigate(self, index):
+        if index != 5:
+            self._last_content_page = index
         self.pages.setCurrentIndex(index)
         for item_index, button in self.nav_buttons.items():
             button.setChecked(item_index == index)
+
+    def _return_to_previous_page(self):
+        self._navigate(self._last_content_page)
+
+    def _on_media_changed(self, path, title, is_video):
+        self.video_page.set_media(path, title, is_video)
+        if is_video:
+            self._navigate(5)
+        elif self.pages.currentIndex() == 5:
+            self._navigate(self._last_content_page)
 
     def _apply_theme(self):
         self.setStyleSheet("""

@@ -17,3 +17,9 @@ python main.py
 - PyQt6
 - yt-dlp
 - requests
+- FFmpeg (external dependency for audio extraction and media stream merging)
+
+## Project documentation
+
+- [Project report](docs/PROJECT_REPORT.md) — problem statement, objectives, scope, architecture, flowcharts, database design, code excerpts, test checklist, limitations, and references.
+- [Presentation guide](docs/PRESENTATION_GUIDE.md) — 10-minute presentation plan, live demo checklist, and Q&A preparation for the 15-minute question period.

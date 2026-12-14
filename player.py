@@ -404,8 +404,21 @@ class PlayerWidget(QWidget):
             self.current_index = matching_index
 
         position = int(self.settings.value("player/position_ms", 0))
-        self._play_index(self.current_index, auto_play=False, restore_position=position)
-        self.subtitle_label.setText("Restored · paused where you left off")
+        was_playing = self.settings.value("player/was_playing", False)
+        if isinstance(was_playing, str):
+            was_playing = was_playing.strip().lower() in {"1", "true", "yes", "on"}
+        else:
+            was_playing = bool(was_playing)
+
+        self._play_index(
+            self.current_index,
+            auto_play=was_playing,
+            restore_position=position
+        )
+        self.subtitle_label.setText(
+            "Restored · playback resumed"
+            if was_playing else "Restored · paused where you left off"
+        )
 
     def save_state(self):
         """Called by MainWindow.closeEvent before the application exits."""

@@ -732,20 +732,34 @@ class MainWindow(QMainWindow):
                 status.setText("Completed")
                 status.setStyleSheet("color:#c4fb59;font-size:11px;")
 
-            play_button = QPushButton("▶")
-            play_button.setObjectName("quietButton")
-            play_button.setToolTip("Play this file")
-            play_button.clicked.connect(
-                lambda checked=False, selected_record=record:
-                self._play_record_from_collection(selected_record, self.db.get_all_downloads())
-            )
-            self.queue_table.setCellWidget(row, 5, play_button)
-
             self.queue_states[url] = "completed"
-            self.db.add_download(
+            download_id = self.db.add_download(
                 url, title, fmt, options.get("quality", "best"),
                 file_path, "", 0, "completed"
             )
+            saved_record = next(
+                (record for record in self.db.get_all_downloads()
+                 if record[0] == download_id),
+                None
+            )
+
+            play_button = QPushButton("▶")
+            play_button.setObjectName("quietButton")
+            play_button.setToolTip("Play this file")
+            if saved_record is not None:
+                play_button.clicked.connect(
+                    lambda checked=False, selected_record=saved_record:
+                    self._play_record_from_collection(
+                        selected_record, self.db.get_all_downloads()
+                    )
+                )
+            else:
+                play_button.clicked.connect(
+                    lambda checked=False, path=file_path, media_title=title:
+                    self.player.load_file(path, media_title)
+                )
+            self.queue_table.setCellWidget(row, 5, play_button)
+
             self._load_history()
 
         self._update_queue_filters()

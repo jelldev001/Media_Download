@@ -405,10 +405,17 @@ class PlayerWidget(QWidget):
             records_by_path[self._normalized_path(file_path)] = record
 
         if not self.current_file:
-            self.queue = []
-            self.current_index = -1
-            self.current_download_id = None
-            self._sync_queue_buttons()
+            if (
+                self.queue
+                or self.settings.contains("player/current_file")
+                or self.settings.contains("player/queue")
+            ):
+                self.clear_media()
+            else:
+                self.queue = []
+                self.current_index = -1
+                self.current_download_id = None
+                self._sync_queue_buttons()
             return False
 
         current_record = (
@@ -575,9 +582,7 @@ class PlayerWidget(QWidget):
         ]
         current_file = self.settings.value("player/current_file", "")
         if not current_file or not os.path.isfile(current_file):
-            self.queue = []
-            self.current_index = -1
-            self._sync_queue_buttons()
+            self.clear_media()
             return
 
         saved_index = int(self.settings.value("player/current_index", 0))

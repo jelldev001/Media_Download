@@ -757,7 +757,7 @@ class MainWindow(QMainWindow):
 
         delete_all = QPushButton("Delete all")
         delete_all.setObjectName("historyDeleteAllButton")
-        delete_all.setToolTip("Remove all entries from download history")
+        delete_all.setToolTip("Remove all History entries and permanently delete their downloaded files")
         delete_all.setStyleSheet(
             "QPushButton#historyDeleteAllButton { background:#3a2524; color:#f29a91; "
             "border:1px solid #56312f; border-radius:8px; padding:9px 13px; font-weight:700; }"
@@ -812,7 +812,7 @@ class MainWindow(QMainWindow):
 
             delete_button = QPushButton("×")
             delete_button.setObjectName("historyDeleteButton")
-            delete_button.setToolTip("Delete this history item")
+            delete_button.setToolTip("Delete this item and its downloaded file from the device")
             delete_button.setFixedSize(34, 34)
             delete_button.setStyleSheet(
                 "QPushButton#historyDeleteButton { background:#3a2524; color:#f29a91; "
@@ -925,7 +925,7 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(
             self,
             "Some files could not be deleted",
-            "The History entries were removed, but these files could not be deleted:\n\n"
+            "These files could not be deleted:\n\n"
             + details,
         )
 

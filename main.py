@@ -735,7 +735,7 @@ class MainWindow(QMainWindow):
         self.history_table.setColumnWidth(1, 95)
         self.history_table.setColumnWidth(2, 100)
         self.history_table.setColumnWidth(3, 165)
-        self.history_table.setColumnWidth(4, 80)
+        self.history_table.setColumnWidth(4, 92)
         self._style_table(self.history_table)
         self.history_table.cellDoubleClicked.connect(self._play_from_history)
         layout.addWidget(self.history_table, 1)
@@ -743,14 +743,20 @@ class MainWindow(QMainWindow):
         actions = QHBoxLayout()
         refresh = QPushButton("↻  Refresh")
         refresh.clicked.connect(self._load_history)
-        delete = QPushButton("Delete selected")
-        delete.clicked.connect(self._delete_history)
-        open_folder = QPushButton("Open folder")
-        open_folder.clicked.connect(self._open_history_folder)
         actions.addWidget(refresh)
-        actions.addWidget(delete)
-        actions.addWidget(open_folder)
         actions.addStretch()
+
+        delete_all = QPushButton("Delete all")
+        delete_all.setObjectName("historyDeleteAllButton")
+        delete_all.setToolTip("Remove all entries from download history")
+        delete_all.setStyleSheet(
+            "QPushButton#historyDeleteAllButton { background:#3a2524; color:#f29a91; "
+            "border:1px solid #56312f; border-radius:8px; padding:9px 13px; font-weight:700; }"
+            "QPushButton#historyDeleteAllButton:hover { background:#56312f; color:#fff; }"
+        )
+        delete_all.clicked.connect(self._delete_all_history)
+        self.history_delete_all_button = delete_all
+        actions.addWidget(delete_all)
         layout.addLayout(actions)
         return page
 
@@ -786,7 +792,29 @@ class MainWindow(QMainWindow):
                 lambda checked=False, path=file_path, media_title=title:
                 self.player.load_file(path, media_title)
             )
-            self.history_table.setCellWidget(row, 4, play_button)
+            actions_widget = QWidget()
+            actions_layout = QHBoxLayout(actions_widget)
+            actions_layout.setContentsMargins(2, 2, 2, 2)
+            actions_layout.setSpacing(4)
+            play_button.setFixedSize(34, 34)
+            actions_layout.addWidget(play_button)
+
+            delete_button = QPushButton("×")
+            delete_button.setObjectName("historyDeleteButton")
+            delete_button.setToolTip("Delete this history item")
+            delete_button.setFixedSize(34, 34)
+            delete_button.setStyleSheet(
+                "QPushButton#historyDeleteButton { background:#3a2524; color:#f29a91; "
+                "border:1px solid #56312f; border-radius:8px; padding:0; font-size:18px; font-weight:700; }"
+                "QPushButton#historyDeleteButton:hover { background:#56312f; color:#fff; }"
+            )
+            delete_button.clicked.connect(
+                lambda checked=False, download_id=rid:
+                self._delete_history_item(download_id)
+            )
+            actions_layout.addWidget(delete_button)
+            actions_layout.addStretch()
+            self.history_table.setCellWidget(row, 4, actions_widget)
 
             if status == "completed" and file_path and os.path.isfile(file_path):
                 library_row = self.library_table.rowCount()
@@ -813,6 +841,8 @@ class MainWindow(QMainWindow):
                 self.library_table.setCellWidget(library_row, 4, play)
 
         self._apply_library_filter()
+        if hasattr(self, "history_delete_all_button"):
+            self.history_delete_all_button.setEnabled(self.history_table.rowCount() > 0)
 
     def _play_record_from_collection(self, selected_record, records):
         """Play a selected item and keep the remaining collection as the player queue."""
@@ -849,34 +879,33 @@ class MainWindow(QMainWindow):
             record = item.data(Qt.ItemDataRole.UserRole)
             self._play_record_from_collection(record, self.db.get_all_downloads())
 
-    def _delete_history(self):
-        rows = sorted(
-            {index.row() for index in self.history_table.selectedIndexes()},
-            reverse=True
+    def _delete_history_item(self, download_id):
+        answer = QMessageBox.question(
+            self,
+            "Delete history item?",
+            "Remove this item from download history? The downloaded media file will remain on your device.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
         )
-        for row in rows:
-            item = self.history_table.item(row, 0)
-            if item:
-                record = item.data(Qt.ItemDataRole.UserRole)
-                self.db.delete_download(record[0])
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.db.delete_download(download_id)
         self._load_history()
 
-    def _open_history_folder(self):
-        rows = {index.row() for index in self.history_table.selectedIndexes()}
-        if not rows:
+    def _delete_all_history(self):
+        if self.history_table.rowCount() == 0:
             return
-        item = self.history_table.item(sorted(rows)[0], 0)
-        if not item:
+        answer = QMessageBox.question(
+            self,
+            "Delete all history?",
+            "Remove every item from download history? The downloaded media files will remain on your device.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
             return
-        record = item.data(Qt.ItemDataRole.UserRole)
-        folder = os.path.dirname(record[5])
-        if os.path.isdir(folder):
-            if sys.platform == "darwin":
-                os.system(f'open "{folder}"')
-            elif sys.platform == "win32":
-                os.startfile(folder)
-            else:
-                os.system(f'xdg-open "{folder}"')
+        self.db.delete_all_downloads()
+        self._load_history()
 
     # ------------------------------------------------------------------
     # Utilities

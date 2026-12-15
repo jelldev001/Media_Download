@@ -28,6 +28,7 @@ class PlayerWidget(QWidget):
 
         self.current_file = None
         self.current_title = ""
+        self.current_download_id = None
         self.is_video = False
         self.queue = []
         self.current_index = -1
@@ -208,15 +209,21 @@ class PlayerWidget(QWidget):
             if isinstance(record, dict):
                 path = record.get("path") or record.get("file_path")
                 title = record.get("title") or os.path.basename(path or "")
+                download_id = record.get("download_id", record.get("id"))
             else:
                 try:
+                    download_id = record[0]
                     path = record[5]
                     title = record[2]
                 except (IndexError, TypeError):
                     continue
 
             if path and os.path.isfile(path):
-                tracks.append({"path": path, "title": title or os.path.basename(path)})
+                tracks.append({
+                    "path": path,
+                    "title": title or os.path.basename(path),
+                    "download_id": download_id,
+                })
 
         if not tracks:
             return False
@@ -228,12 +235,16 @@ class PlayerWidget(QWidget):
         self._save_state()
         return True
 
-    def load_file(self, path, title=""):
-        """Backward-compatible single-file playback."""
+    def load_file(self, path, title="", download_id=None):
+        """Load one local media file, optionally linked to a library record."""
         if not path or not os.path.isfile(path):
             self.subtitle_label.setText("File is not available")
             return
-        self.queue = [{"path": path, "title": title or os.path.basename(path)}]
+        self.queue = [{
+            "path": path,
+            "title": title or os.path.basename(path),
+            "download_id": download_id,
+        }]
         self.current_index = 0
         self._sync_queue_buttons()
         self._play_index(0, start_playback=True)
@@ -246,6 +257,7 @@ class PlayerWidget(QWidget):
         self.current_index = index
         self.current_file = track["path"]
         self.current_title = track["title"]
+        self.current_download_id = track.get("download_id")
         self.is_video = self.is_video_file(self.current_file)
         self.art_label.setText("▶" if self.is_video else "♫")
         self._pending_seek = max(0, int(restore_position or 0))
@@ -287,11 +299,169 @@ class PlayerWidget(QWidget):
         if self.current_index + 1 < len(self.queue):
             self._play_index(self.current_index + 1, start_playback=True)
 
-    def _sync_queue_buttons(self):
-        has_previous = self.current_index > 0
-        has_next = 0 <= self.current_index < len(self.queue) - 1
-        self.btn_previous.setEnabled(has_previous)
-        self.btn_next.setEnabled(has_next)
+    @staticmethod
+    def _normalized_path(path):
+        return os.path.normcase(os.path.abspath(str(path))) if path else ""
+
+    def clear_media(self):
+        """Stop playback and clear all persisted references to the current media."""
+        self.timer.stop()
+        self._start_playback_after_load = None
+        self._pending_seek = None
+        self._restoring = False
+        self.player.stop()
+        self.player.setSource(QUrl())
+
+        self.queue = []
+        self.current_index = -1
+        self.current_file = None
+        self.current_title = ""
+        self.current_download_id = None
+        self.is_video = False
+
+        self.title_label.setText("Nothing playing yet")
+        self.subtitle_label.setText("Your local media library")
+        self.art_label.setText("♫")
+        self.pos_label.setText("0:00")
+        self.dur_label.setText("0:00")
+        self.slider.setRange(0, 0)
+        self._sync_queue_buttons()
+        self._sync_play_button(self.player.playbackState())
+
+        for key in (
+            "player/current_file",
+            "player/current_title",
+            "player/current_download_id",
+            "player/position_ms",
+            "player/current_index",
+            "player/queue",
+        ):
+            self.settings.remove(key)
+        self.settings.sync()
+        self.mediaChanged.emit("", "", False)
+
+    def remove_download(self, download_id, file_path=None):
+        """Remove a deleted library item from the player queue and stop it if active."""
+        path_key = self._normalized_path(file_path)
+        current_matches = self.current_download_id == download_id
+        if (
+            not current_matches
+            and self.current_download_id is None
+            and path_key
+        ):
+            current_matches = self._normalized_path(self.current_file) == path_key
+
+        def is_removed(track):
+            track_id = track.get("download_id")
+            if track_id is not None:
+                return track_id == download_id
+            return bool(
+                path_key
+                and self._normalized_path(track.get("path")) == path_key
+            )
+
+        previous_count = len(self.queue)
+        self.queue = [track for track in self.queue if not is_removed(track)]
+
+        if current_matches:
+            self.clear_media()
+            return True
+
+        if self.current_file:
+            current_index = next(
+                (
+                    index for index, track in enumerate(self.queue)
+                    if self._normalized_path(track.get("path"))
+                    == self._normalized_path(self.current_file)
+                    and (
+                        self.current_download_id is None
+                        or track.get("download_id") == self.current_download_id
+                    )
+                ),
+                -1,
+            )
+            if current_index < 0:
+                self.clear_media()
+                return True
+            self.current_index = current_index
+
+        self._sync_queue_buttons()
+        self._save_state()
+        return len(self.queue) != previous_count
+
+    def reconcile_downloads(self, records):
+        """Discard persisted player entries that no longer exist in My Library."""
+        records_by_id = {}
+        records_by_path = {}
+        for record in records:
+            try:
+                download_id = record[0]
+                file_path = record[5]
+            except (IndexError, TypeError):
+                continue
+            if not file_path:
+                continue
+            records_by_id[download_id] = record
+            records_by_path[self._normalized_path(file_path)] = record
+
+        if not self.current_file:
+            self.queue = []
+            self.current_index = -1
+            self.current_download_id = None
+            self._sync_queue_buttons()
+            return False
+
+        current_record = (
+            records_by_id.get(self.current_download_id)
+            if self.current_download_id is not None else None
+        )
+        if current_record is None:
+            current_record = records_by_path.get(
+                self._normalized_path(self.current_file)
+            )
+        if current_record is None:
+            self.clear_media()
+            return False
+
+        valid_queue = []
+        for track in self.queue:
+            track_path = self._normalized_path(track.get("path"))
+            track_id = track.get("download_id")
+            record = records_by_id.get(track_id) if track_id is not None else None
+            if record is None:
+                record = records_by_path.get(track_path)
+            if record is None:
+                continue
+            track["download_id"] = record[0]
+            track["path"] = record[5]
+            track["title"] = record[2] or track.get("title", "")
+            valid_queue.append(track)
+
+        current_id = current_record[0]
+        current_track_index = next(
+            (
+                index for index, track in enumerate(valid_queue)
+                if track.get("download_id") == current_id
+            ),
+            -1,
+        )
+        if current_track_index < 0:
+            valid_queue.append({
+                "path": current_record[5],
+                "title": current_record[2],
+                "download_id": current_id,
+            })
+            current_track_index = len(valid_queue) - 1
+
+        self.queue = valid_queue
+        self.current_index = current_track_index
+        self.current_file = current_record[5]
+        self.current_title = current_record[2]
+        self.current_download_id = current_id
+        self.is_video = self.is_video_file(self.current_file)
+        self._sync_queue_buttons()
+        self._save_state()
+        return True
 
     # ------------------------------------------------------------------
     # Play / pause and resume
@@ -383,6 +553,10 @@ class PlayerWidget(QWidget):
             return
         self.settings.setValue("player/current_file", self.current_file)
         self.settings.setValue("player/current_title", self.current_title)
+        if self.current_download_id is None:
+            self.settings.remove("player/current_download_id")
+        else:
+            self.settings.setValue("player/current_download_id", self.current_download_id)
         self.settings.setValue("player/position_ms", int(self.player.position()))
         self.settings.setValue("player/current_index", self.current_index)
         self.settings.setValue("player/queue", json.dumps(self.queue, ensure_ascii=False))
@@ -421,6 +595,7 @@ class PlayerWidget(QWidget):
         self.current_index = max(0, min(saved_index, len(self.queue) - 1))
         if self.queue[self.current_index]["path"] != current_file:
             self.current_index = matching_index
+        self.current_download_id = self.queue[self.current_index].get("download_id")
 
         position = int(self.settings.value("player/position_ms", 0))
         self._play_index(
@@ -597,6 +772,12 @@ class VideoPlayerPage(QWidget):
     def set_media(self, path, title, is_video):
         self.current_path = path or ""
         self.current_is_video = bool(is_video)
+        if not self.current_path:
+            self.title_label.setText("Video Player")
+            self.detail_label.setText("Choose a video from your library or download queue.")
+            self.preview_stack.setCurrentWidget(self.empty_panel)
+            self.status_label.setText("Ready · playback controls are in the player bar below.")
+            return
         if not self.current_is_video:
             self.title_label.setText("Video Player")
             self.detail_label.setText("Audio is playing in the mini player.")

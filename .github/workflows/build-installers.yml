@@ -2,6 +2,8 @@ name: Build Velo installers
 
 on:
   push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -19,21 +21,25 @@ jobs:
           - os: macos-15-intel
             label: macOS Intel
             artifact: velo-macos-x64
+            asset_suffix: macos-x64
             platform: macos
             deno_target: x86_64-apple-darwin
           - os: macos-15
             label: macOS Apple Silicon
             artifact: velo-macos-arm64
+            asset_suffix: macos-arm64
             platform: macos
             deno_target: aarch64-apple-darwin
           - os: windows-latest
             label: Windows x64
             artifact: velo-windows-x64
+            asset_suffix: windows-x64
             platform: windows
             deno_target: x86_64-pc-windows-msvc
           - os: ubuntu-22.04
             label: Linux x64 (Debian/Ubuntu)
             artifact: velo-linux-x64
+            asset_suffix: linux-x64
             platform: linux
             deno_target: x86_64-unknown-linux-gnu
 
@@ -137,11 +143,11 @@ jobs:
       - name: Create macOS DMG and ZIP
         if: matrix.platform == 'macos'
         run: |
-          ditto -c -k --sequesterRsrc --keepParent dist/Velo.app dist/Velo-${{ matrix.artifact }}.zip
+          ditto -c -k --sequesterRsrc --keepParent dist/Velo.app dist/Velo-${{ matrix.asset_suffix }}.zip
           mkdir -p dist/dmg-staging
           cp -R dist/Velo.app dist/dmg-staging/
           ln -s /Applications dist/dmg-staging/Applications
-          hdiutil create -volname "Velo" -srcfolder dist/dmg-staging -ov -format UDZO dist/Velo-${{ matrix.artifact }}.dmg
+          hdiutil create -volname "Velo" -srcfolder dist/dmg-staging -ov -format UDZO dist/Velo-${{ matrix.asset_suffix }}.dmg
           rm -rf dist/dmg-staging
 
       - name: Create Windows setup executable
@@ -219,4 +225,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
           files: release-assets/*

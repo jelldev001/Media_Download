@@ -1,15 +1,29 @@
+# Finder metadata
 .DS_Store
+
+# Python bytecode and local environments
 __pycache__/
 *.py[cod]
 venv/
 .venv/
+.venv
+
+# Local application data and SQLite sidecars
 history.db
+history.db-shm
+history.db-wal
+
+# Generated PyInstaller output and packaging intermediates
 build/
 dist/
 *.spec
 package/
+
+# Local Deno runtime cache (downloaded separately by CI)
+/tools/
+
+# Icons generated for the active build OS
 assets/velo.ico
 assets/velo.icns
 assets/velo.png
 assets/Velo.iconset/
-/tools/

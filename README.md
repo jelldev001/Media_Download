@@ -20,7 +20,7 @@ On Windows PowerShell, activate the environment with `.\venv\Scripts\Activate.ps
 - Python 3.13 when running from source.
 - PyQt6 for the desktop interface and media player.
 - yt-dlp with its default EJS components, plus requests for supported media sources and metadata.
-- Deno 2.9.9 is bundled for YouTube JavaScript challenge support.
+- Deno 2.9.9 is bundled in the installers for YouTube JavaScript challenge support. Local builds need Deno 2.9.9 on PATH or at tools/deno (tools/deno.exe on Windows).
 - imageio-ffmpeg provides the bundled FFmpeg executable; FFprobe is optional.
 - One URL is downloaded per action; playlists are not expanded into multiple downloads.
 
@@ -50,6 +50,27 @@ GitHub Actions builds these packages on native OS runners and stores CI artifact
 Velo no longer includes a separate System Check screen in the sidebar. The installer workflow verifies that the packaged FFmpeg executable is available; media playback and conversion still depend on supported platform codecs.
 
 Recommended baseline: 2 CPU threads, 4 GB RAM, and 2 GB of free storage. FFmpeg is needed for merging separate audio/video streams and MP3 conversion. All installers bundle platform-specific FFmpeg and Deno binaries. yt-dlp EJS components are installed with yt-dlp's default extras. FFprobe is optional because the current app does not call it directly.
+
+## Repository layout
+
+- Root Python modules: application window, downloader, player, search, library, database, and UI theme.
+- assets/: source logo plus OS-specific icons generated locally before packaging.
+- docs/: project report and presentation material.
+- scripts/: icon generation, smoke tests, packaging, and safe build cleanup.
+- installer/windows/: Windows Inno Setup definition.
+- .github/workflows/: native build jobs for macOS Intel/Apple Silicon, Windows x64, and Linux x64.
+
+Local-only folders are intentionally excluded from Git: venv/ (Python environment), .venv/ (editor-compatible alias), tools/ (local Deno runtime), build/ and dist/ (generated output). The root history.db is a legacy database migration source; the app copies it into the OS application-data directory on first launch when no user database exists. Keep it until that migration has been verified.
+
+## Clean generated build files
+
+After copying any installers you want to keep, run:
+
+~~~bash
+python scripts/clean_build.py
+~~~
+
+This removes only build/, dist/, and Python cache folders. It does not delete history.db, media downloads, the Python environment, Deno, or the installed application's data.
 
 ## Application data
 

@@ -57,6 +57,7 @@ class MainWindow(QMainWindow):
         self._content_compact = None
 
         self._init_ui()
+        self.player.reconcile_downloads(self.db.get_all_downloads())
         self._load_history()
         self._update_storage_card()
 
@@ -789,8 +790,10 @@ class MainWindow(QMainWindow):
             play_button = QPushButton("▶")
             play_button.setObjectName("quietButton")
             play_button.clicked.connect(
-                lambda checked=False, path=file_path, media_title=title:
-                self.player.load_file(path, media_title)
+                lambda checked=False, selected_record=record:
+                self._play_record_from_collection(
+                    selected_record, self.db.get_all_downloads()
+                )
             )
             actions_widget = QWidget()
             actions_layout = QHBoxLayout(actions_widget)
@@ -858,10 +861,6 @@ class MainWindow(QMainWindow):
             (index for index, record in enumerate(playable) if record[0] == selected_id),
             -1
         )
-        if selected_index < 0 and selected_record[5] and os.path.isfile(selected_record[5]):
-            playable.insert(0, selected_record)
-            selected_index = 0
-
         if selected_index < 0:
             QMessageBox.information(self, "Media unavailable", "This media file is no longer available.")
             return
@@ -889,6 +888,12 @@ class MainWindow(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+        record = next(
+            (item for item in self.db.get_all_downloads() if item[0] == download_id),
+            None,
+        )
+        if record is not None:
+            self.player.remove_download(download_id, record[5])
         self.db.delete_download(download_id)
         self._load_history()
 
@@ -904,6 +909,7 @@ class MainWindow(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+        self.player.clear_media()
         self.db.delete_all_downloads()
         self._load_history()
 

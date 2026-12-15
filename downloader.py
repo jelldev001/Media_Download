@@ -1,5 +1,6 @@
 import os
 import re
+from urllib.parse import urlsplit
 
 import yt_dlp
 
@@ -23,6 +24,7 @@ class InfoFetcher(QThread):
                 "quiet": True,
                 "no_warnings": True,
                 "skip_download": True,
+                "noplaylist": True,
                 "socket_timeout": 20,
                 "retries": 2,
             }
@@ -141,7 +143,7 @@ class Downloader(QThread):
                 "postprocessor_hooks": [self._postprocessor_hook],
                 "quiet": True,
                 "no_warnings": True,
-                "noplaylist": False,
+                "noplaylist": True,
                 "socket_timeout": 20,
                 "retries": 3,
                 "fragment_retries": 3,
@@ -266,7 +268,18 @@ class SearchWorker(QThread):
             self.error.emit(str(exc))
 
 
-def parse_multi_urls(text):
-    """Split one or more URLs separated by commas or new lines."""
-    parts = re.split(r"[\n,]+", text)
-    return [part.strip() for part in parts if part.strip()]
+def validate_single_url(value):
+    """Validate one HTTP(S) media URL; reject pasted URL batches."""
+    url = str(value or "").strip()
+    if not url:
+        raise ValueError("Paste one media URL first.")
+    if url.count("://") != 1 or any(character.isspace() for character in url) or re.search(
+        r",\s*https?://", url, flags=re.IGNORECASE
+    ):
+        raise ValueError(
+            "Please enter one URL at a time. Finish this download, then paste the next URL."
+        )
+    parsed = urlsplit(url)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("Enter a complete media URL beginning with http:// or https://.")
+    return url

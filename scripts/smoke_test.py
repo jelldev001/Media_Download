@@ -15,6 +15,8 @@ from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 from app_support import resource_path
 from app_version import APP_NAME, ORGANIZATION_NAME
 from database import Database
+from downloader import validate_single_url
+from search_dialog import SearchDialog
 from main import MainWindow
 from system_info import collect_system_report
 
@@ -230,14 +232,36 @@ def verify_player_cleanup(window):
     assert player.current_file is None, "Startup reconciliation did not clear deleted media"
 
 
+def verify_single_url_workflow():
+    assert validate_single_url("https://example.com/video?id=1") == "https://example.com/video?id=1"
+    invalid_values = (
+        "",
+        "https://example.com/1 https://example.com/2",
+        "https://example.com/1,https://example.com/2",
+        "file:///tmp/video.mp4",
+    )
+    for value in invalid_values:
+        try:
+            validate_single_url(value)
+        except ValueError:
+            continue
+        raise AssertionError(f"Invalid or multiple URL was accepted: {value!r}")
+
+
 def main():
     verify_history_deletion()
+    verify_single_url_workflow()
     app = QApplication([])
     app.setOrganizationName(ORGANIZATION_NAME)
     app.setApplicationName(APP_NAME)
 
     window = MainWindow()
     assert window.pages.count() == 4, "Expected the four active application pages"
+    assert window.url_input.__class__.__name__ == "QLineEdit", "Download URL input must be single-line"
+    search_dialog = SearchDialog(window)
+    assert search_dialog.list.selectionMode().name == "SingleSelection", "Search must select one result at a time"
+    assert not hasattr(search_dialog, "btn_select_all"), "Bulk search selection must be removed"
+    search_dialog.close()
     assert set(window.nav_buttons) == {0, 1, 2, 3}, "Navigation indexes do not match the page stack"
     assert window.history_delete_all_button.text() == "Delete all", "History clear control is missing"
     assert window.history_table.columnCount() == 5, "History table has an unexpected action-column layout"
@@ -250,6 +274,7 @@ def main():
     assert report["cpu_cores"] >= 1, "CPU check returned an invalid value"
     assert report["architecture"], "Architecture check returned no value"
     assert report["ffmpeg"], "FFmpeg is required for a complete build"
+    assert report["deno"], "Deno is required for complete YouTube JavaScript challenge support"
     window.close()
     app.quit()
     print(

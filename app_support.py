@@ -34,6 +34,21 @@ def find_media_tool(name):
     return shutil.which(executable)
 
 
+def find_js_runtime():
+    """Find bundled Deno first, then a system-installed Deno runtime."""
+    executable = "deno.exe" if os.name == "nt" else "deno"
+    bundled_dirs = (
+        resource_path("bin"),
+        Path(sys.executable).resolve().parent / "bin",
+        Path(__file__).resolve().parent / "tools",
+    )
+    for directory in bundled_dirs:
+        candidate = directory / executable
+        if candidate.is_file():
+            return str(candidate)
+    return shutil.which(executable)
+
+
 def get_ffmpeg_location():
     """Return the directory yt-dlp should use for ffmpeg and ffprobe."""
     ffmpeg = find_media_tool("ffmpeg")
@@ -41,9 +56,13 @@ def get_ffmpeg_location():
 
 
 def configure_media_tools():
-    """Make bundled media tools visible to subprocesses launched by yt-dlp."""
-    ffmpeg = find_media_tool("ffmpeg")
-    if ffmpeg:
-        directory = str(Path(ffmpeg).parent)
-        os.environ["PATH"] = directory + os.pathsep + os.environ.get("PATH", "")
-    return ffmpeg
+    """Expose bundled media tools and Deno to yt-dlp subprocesses."""
+    directories = []
+    for tool in (find_media_tool("ffmpeg"), find_js_runtime()):
+        if tool:
+            directory = str(Path(tool).parent)
+            if directory not in directories:
+                directories.append(directory)
+    if directories:
+        os.environ["PATH"] = os.pathsep.join(directories + [os.environ.get("PATH", "")])
+    return find_media_tool("ffmpeg")

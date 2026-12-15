@@ -1,5 +1,6 @@
 """Build the Velo desktop application with PyInstaller on the current OS."""
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -27,6 +28,8 @@ def main():
         "--add-data", f"{ASSETS / 'velo-logo.svg'}{os.pathsep}assets",
         "--add-data", f"{ASSETS / 'velo.png'}{os.pathsep}assets",
         "--collect-all", "yt_dlp",
+        "--collect-all", "yt_dlp_ejs",
+        "--collect-all", "imageio_ffmpeg",
         "--hidden-import", "PyQt6.QtMultimedia",
         "--hidden-import", "PyQt6.QtMultimediaWidgets",
         "--hidden-import", "PyQt6.QtSvg",
@@ -34,6 +37,15 @@ def main():
         "--workpath", str(ROOT / "build" / "pyinstaller"),
         "--specpath", str(ROOT / "build"),
     ]
+
+    deno_name = "deno.exe" if os.name == "nt" else "deno"
+    bundled_deno = ROOT / "tools" / deno_name
+    deno_binary = str(bundled_deno) if bundled_deno.is_file() else shutil.which(deno_name)
+    if not deno_binary:
+        raise SystemExit(
+            "Deno was not found. Install Deno or place its executable in the tools folder before building."
+        )
+    arguments.extend(["--add-binary", f"{deno_binary}{os.pathsep}bin"])
 
     if sys.platform == "darwin":
         arguments.extend(["--osx-bundle-identifier", "com.jelly.velo"])

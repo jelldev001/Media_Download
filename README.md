@@ -2,7 +2,7 @@
 
 Velo is a desktop media downloader built with Python, PyQt6, and yt-dlp. It supports media search, downloads, a local library, and audio/video playback.
 
-> **Beta release:** Velo 0.1.0-beta.1 is a test release. Features are usable, but compatibility and playback behavior should still be tested on each target OS before calling it stable.
+> **Beta release:** Velo 0.1.0-beta.2 is a test release. Features are usable, but compatibility and playback behavior should still be tested on each target OS before calling it stable.
 
 ## Run from source
 
@@ -19,8 +19,10 @@ On Windows PowerShell, activate the environment with `.\venv\Scripts\Activate.ps
 
 - Python 3.13 when running from source.
 - PyQt6 for the desktop interface and media player.
-- yt-dlp and requests for supported media sources and metadata.
+- yt-dlp with its default EJS components, plus requests for supported media sources and metadata.
+- Deno 2.9.9 is bundled for YouTube JavaScript challenge support.
 - imageio-ffmpeg provides the bundled FFmpeg executable; FFprobe is optional.
+- One URL is downloaded per action; playlists are not expanded into multiple downloads.
 
 ## Build installers
 
@@ -41,13 +43,13 @@ Build on the target OS. PyInstaller does not cross-compile applications.
 | Windows | Setup EXE | x64 |
 | Linux | DEB and portable TAR.GZ | x64; DEB targets Debian/Ubuntu |
 
-GitHub Actions builds these packages on native OS runners and stores the artifacts for 30 days. Run the **Build Velo installers** workflow from the Actions tab to build a branch manually.
+GitHub Actions builds these packages on native OS runners and stores CI artifacts for 30 days. Push a version tag such as v0.1.0-beta.2 to publish all platform installers as GitHub Release assets. Run the **Build Velo installers** workflow from the Actions tab to build a branch manually.
 
 ## Hardware and runtime requirements
 
 Velo no longer includes a separate System Check screen in the sidebar. The installer workflow verifies that the packaged FFmpeg executable is available; media playback and conversion still depend on supported platform codecs.
 
-Recommended baseline: 2 CPU threads, 4 GB RAM, and 2 GB of free storage. FFmpeg is needed for merging separate audio/video streams and MP3 conversion. All installers bundle a platform-specific FFmpeg binary through the imageio-ffmpeg wheel. FFprobe is optional.
+Recommended baseline: 2 CPU threads, 4 GB RAM, and 2 GB of free storage. FFmpeg is needed for merging separate audio/video streams and MP3 conversion. All installers bundle platform-specific FFmpeg and Deno binaries. yt-dlp EJS components are installed with yt-dlp's default extras. FFprobe is optional because the current app does not call it directly.
 
 ## Application data
 

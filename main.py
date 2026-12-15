@@ -7,12 +7,12 @@ from PyQt6.QtCore import Qt, QSettings, QStandardPaths
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QTextEdit, QPushButton, QLabel, QComboBox, QTableWidget,
+    QLineEdit, QPushButton, QLabel, QComboBox, QTableWidget,
     QTableWidgetItem, QFileDialog, QMessageBox, QHeaderView, QProgressBar, QFrame,
     QStackedWidget, QAbstractItemView
 )
 
-from downloader import Downloader, InfoFetcher, parse_multi_urls
+from downloader import Downloader, InfoFetcher, validate_single_url
 from database import Database
 from player import PlayerWidget, VideoPlayerPage
 from search_dialog import SearchDialog
@@ -272,11 +272,11 @@ class MainWindow(QMainWindow):
         title_row.addLayout(title_col)
         title_row.addStretch()
 
-        self.queue_count_badge = QLabel("0 items in queue")
-        self.queue_count_badge.setStyleSheet(
-            "background:#202624;color:#aeb6af;border-radius:8px;padding:9px 12px;font-size:11px;"
-        )
-        title_row.addWidget(self.queue_count_badge)
+        # self.queue_count_badge = QLabel("0 items in queue")
+        # self.queue_count_badge.setStyleSheet(
+        #     "background:#202624;color:#aeb6af;border-radius:8px;padding:9px 12px;font-size:11px;"
+        # )
+        # title_row.addWidget(self.queue_count_badge)
         layout.addLayout(title_row)
 
         panel = QFrame()
@@ -293,21 +293,22 @@ class MainWindow(QMainWindow):
         panel_title.setObjectName("panelTitle")
         panel_header.addWidget(panel_title)
         panel_header.addStretch()
-        self.batch_hint = QLabel("Paste multiple URLs")
+        self.batch_hint = QLabel("One URL per download")
         self.batch_hint.setObjectName("muted")
         panel_header.addWidget(self.batch_hint)
         panel_layout.addLayout(panel_header)
 
-        self.url_input = QTextEdit()
+        self.url_input = QLineEdit()
         self.url_input.setObjectName("urlInput")
         self.url_input.setPlaceholderText(
-            "Paste your URLs here, separated by commas or new lines..."
+            "Paste one media URL from YouTube, Instagram, Facebook, X, or another supported site"
         )
-        self.url_input.setFixedHeight(72)
+        self.url_input.setClearButtonEnabled(True)
+        self.url_input.setFixedHeight(42)
         panel_layout.addWidget(self.url_input)
 
         options_row = QHBoxLayout()
-        default_label = QLabel("Default format")
+        default_label = QLabel("Format")
         default_label.setObjectName("fieldLabel")
         options_row.addWidget(default_label)
 
@@ -330,12 +331,12 @@ class MainWindow(QMainWindow):
         self.btn_search_media.clicked.connect(self.open_search)
         options_row.addWidget(self.btn_search_media)
 
-        self.btn_fetch_info = QPushButton("Analyze links")
+        self.btn_fetch_info = QPushButton("Analyze URL")
         self.btn_fetch_info.setObjectName("quietButton")
         self.btn_fetch_info.clicked.connect(self.fetch_info)
         options_row.addWidget(self.btn_fetch_info)
 
-        self.btn_download = QPushButton("＋  Batch download")
+        self.btn_download = QPushButton("＋  Download")
         self.btn_download.setObjectName("primaryButton")
         self.btn_download.clicked.connect(self.start_download)
         options_row.addWidget(self.btn_download)
@@ -400,7 +401,14 @@ class MainWindow(QMainWindow):
             self.quality_combo.setCurrentText("Best")
 
     def _url_text(self):
-        return self.url_input.toPlainText().strip()
+        return self.url_input.text().strip()
+
+    def _validated_url(self):
+        try:
+            return validate_single_url(self._url_text())
+        except ValueError as exc:
+            QMessageBox.warning(self, "Invalid media URL", str(exc))
+            return None
 
     def browse_dir(self):
         directory = QFileDialog.getExistingDirectory(
@@ -418,110 +426,104 @@ class MainWindow(QMainWindow):
             self._apply_search_selection(dialog.selected)
 
     def _apply_search_selection(self, selected):
-        self.url_input.setPlainText("\n".join(item["url"] for item in selected))
-        first = selected[0]
-        self.fmt_combo.setCurrentText(first.get("fmt", "mp4").upper())
-        selected_quality = str(first.get("quality", "best")).lower().replace("p", "")
+        self.url_input.setText(selected["url"])
+        self.fmt_combo.setCurrentText(selected.get("fmt", "mp4").upper())
+        selected_quality = str(selected.get("quality", "best")).lower().replace("p", "")
         self.quality_combo.setCurrentText("Best" if selected_quality == "best" else f"{selected_quality}p")
         self._navigate(0)
 
     def fetch_info(self):
-        urls = parse_multi_urls(self._url_text())
-        if not urls:
-            QMessageBox.information(self, "Analyze links", "Paste at least one URL first.")
+        url = self._validated_url()
+        if not url:
             return
         self.btn_fetch_info.setEnabled(False)
         self.btn_fetch_info.setText("Analyzing…")
-        self.fetcher = InfoFetcher(urls[0])
+        self.fetcher = InfoFetcher(url)
         self.fetcher.finished.connect(self._show_info)
         self.fetcher.error.connect(self._on_info_error)
         self.fetcher.start()
 
     def _show_info(self, info):
         self.btn_fetch_info.setEnabled(True)
-        self.btn_fetch_info.setText("Analyze links")
+        self.btn_fetch_info.setText("Analyze URL")
         MediaDetailsDialog(info, self).exec()
 
     def _on_info_error(self, error):
         self.btn_fetch_info.setEnabled(True)
-        self.btn_fetch_info.setText("Analyze links")
+        self.btn_fetch_info.setText("Analyze URL")
         QMessageBox.warning(self, "Unable to analyze link", error)
 
     def start_download(self):
-        text = self._url_text()
-        if not text:
-            QMessageBox.warning(self, "No links added", "Paste one or more media URLs first.")
+        url = self._validated_url()
+        if not url:
+            return
+        if self.active_downloaders:
+            QMessageBox.information(
+                self, "Download in progress",
+                "One download is already running. Start the next URL after it finishes.",
+            )
             return
 
-        urls = parse_multi_urls(text)
         fmt = self.fmt_combo.currentText().lower()
         quality = self.quality_combo.currentText().lower().replace("p", "")
-        if quality == "best":
-            quality = "best"
         output_dir = self.output_dir
 
-        for url in urls:
-            if url in self.active_downloaders:
-                continue
+        row = self.queue_table.rowCount()
+        self.queue_table.insertRow(row)
+        self.queue_table.setRowHeight(row, 76)
+        key_item = QTableWidgetItem(url)
+        key_item.setData(Qt.ItemDataRole.UserRole, {"fmt": fmt, "quality": quality})
+        self.queue_table.setItem(row, 0, key_item)
+        title_item = QTableWidgetItem("Getting media details…")
+        title_item.setData(Qt.ItemDataRole.UserRole, url)
+        self.queue_table.setItem(row, 1, title_item)
 
-            row = self.queue_table.rowCount()
-            self.queue_table.insertRow(row)
-            self.queue_table.setRowHeight(row, 76)
+        format_label = QLabel(f"{fmt.upper()}   ·   {quality.upper() if quality != 'best' else 'BEST'}")
+        format_label.setStyleSheet(
+            "background:#252c29;color:#cbd5c9;border-radius:7px;"
+            "padding:7px 9px;font-size:10px;font-weight:700;"
+        )
+        format_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.queue_table.setCellWidget(row, 2, format_label)
 
-            key_item = QTableWidgetItem(url)
-            key_item.setData(Qt.ItemDataRole.UserRole, {"fmt": fmt, "quality": quality})
-            self.queue_table.setItem(row, 0, key_item)
+        size_label = QLabel("Estimating…")
+        size_label.setStyleSheet("color:#a1aaa2;font-size:11px;")
+        size_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.queue_table.setCellWidget(row, 3, size_label)
 
-            title_item = QTableWidgetItem("Getting media details…")
-            title_item.setData(Qt.ItemDataRole.UserRole, url)
-            self.queue_table.setItem(row, 1, title_item)
+        status_widget = QWidget()
+        status_layout = QVBoxLayout(status_widget)
+        status_layout.setContentsMargins(4, 7, 4, 7)
+        status_layout.setSpacing(7)
+        status_label = QLabel("Connecting to source…")
+        status_label.setStyleSheet("color:#c4fb59;font-size:11px;")
+        progress = QProgressBar()
+        progress.setRange(0, 100)
+        progress.setValue(0)
+        progress.setTextVisible(False)
+        progress.setFixedHeight(5)
+        status_layout.addWidget(status_label)
+        status_layout.addWidget(progress)
+        self.queue_table.setCellWidget(row, 4, status_widget)
 
-            format_label = QLabel(f"{fmt.upper()}   ·   {quality.upper() if quality != 'best' else 'BEST'}")
-            format_label.setStyleSheet(
-                "background:#252c29;color:#cbd5c9;border-radius:7px;"
-                "padding:7px 9px;font-size:10px;font-weight:700;"
-            )
-            format_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.queue_table.setCellWidget(row, 2, format_label)
+        cancel_button = QPushButton("×")
+        cancel_button.setObjectName("quietButton")
+        cancel_button.setToolTip("Cancel download")
+        cancel_button.setFixedWidth(42)
+        cancel_button.clicked.connect(lambda checked=False, u=url: self._cancel(u))
+        self.queue_table.setCellWidget(row, 5, cancel_button)
+        self.queue_status_labels[url] = status_label
+        self.queue_progress_bars[url] = progress
 
-            size_label = QLabel("Estimating…")
-            size_label.setStyleSheet("color:#a1aaa2;font-size:11px;")
-            size_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.queue_table.setCellWidget(row, 3, size_label)
-
-            status_widget = QWidget()
-            status_layout = QVBoxLayout(status_widget)
-            status_layout.setContentsMargins(4, 7, 4, 7)
-            status_layout.setSpacing(7)
-            status_label = QLabel("Connecting to source…")
-            status_label.setStyleSheet("color:#c4fb59;font-size:11px;")
-            progress = QProgressBar()
-            progress.setRange(0, 100)
-            progress.setValue(0)
-            progress.setTextVisible(False)
-            progress.setFixedHeight(5)
-            status_layout.addWidget(status_label)
-            status_layout.addWidget(progress)
-            self.queue_table.setCellWidget(row, 4, status_widget)
-
-            cancel_button = QPushButton("×")
-            cancel_button.setObjectName("quietButton")
-            cancel_button.setToolTip("Cancel download")
-            cancel_button.setFixedWidth(42)
-            cancel_button.clicked.connect(lambda checked=False, u=url: self._cancel(u))
-            self.queue_table.setCellWidget(row, 5, cancel_button)
-
-            self.queue_status_labels[url] = status_label
-            self.queue_progress_bars[url] = progress
-
-            downloader = Downloader(url, output_dir, fmt=fmt, quality=quality)
-            downloader.status_changed.connect(self._on_status_changed)
-            downloader.progress.connect(self._on_progress)
-            downloader.finished_ok.connect(self._on_finished)
-            downloader.failed.connect(self._on_failed)
-            self.active_downloaders[url] = downloader
-            downloader.start()
-
+        downloader = Downloader(url, output_dir, fmt=fmt, quality=quality)
+        downloader.status_changed.connect(self._on_status_changed)
+        downloader.progress.connect(self._on_progress)
+        downloader.finished_ok.connect(self._on_finished)
+        downloader.failed.connect(self._on_failed)
+        self.active_downloaders[url] = downloader
+        self.btn_download.setEnabled(False)
+        self.btn_download.setText("Downloading…")
+        downloader.start()
         self._update_queue_count()
 
     def _cancel(self, url):
@@ -532,10 +534,12 @@ class MainWindow(QMainWindow):
             if url in self.queue_status_labels:
                 self.queue_status_labels[url].setText("Cancelled")
                 self.queue_status_labels[url].setStyleSheet("color:#9aa39c;font-size:11px;")
+            self.btn_download.setEnabled(True)
+            self.btn_download.setText("＋  Download")
             self._update_queue_count()
 
     def _find_row_by_url(self, url):
-        for row in range(self.queue_table.rowCount()):
+        for row in range(self.queue_table.rowCount() - 1, -1, -1):
             item = self.queue_table.item(row, 0)
             if item and item.text() == url:
                 return row
@@ -565,6 +569,8 @@ class MainWindow(QMainWindow):
 
     def _on_finished(self, url, file_path, title, metadata):
         self.active_downloaders.pop(url, None)
+        self.btn_download.setEnabled(True)
+        self.btn_download.setText("＋  Download")
         row = self._find_row_by_url(url)
         if row >= 0:
             self.queue_table.item(row, 1).setText(title)
@@ -635,6 +641,8 @@ class MainWindow(QMainWindow):
 
     def _on_failed(self, url, error):
         self.active_downloaders.pop(url, None)
+        self.btn_download.setEnabled(True)
+        self.btn_download.setText("＋  Download")
         status = self.queue_status_labels.get(url)
         if status:
             status.setText("Failed · check details")

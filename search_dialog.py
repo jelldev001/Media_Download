@@ -2,7 +2,7 @@ from PyQt6.QtCore import Qt, QSize, QThreadPool
 from PyQt6.QtGui import QIcon, QPixmap, QColor
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton,
-    QListWidget, QListWidgetItem, QLabel, QComboBox
+    QListWidget, QListWidgetItem, QLabel, QComboBox, QAbstractItemView
 )
 
 from downloader import SearchWorker
@@ -18,7 +18,7 @@ class SearchDialog(QDialog):
         self.resize(820, 600)
         self.setMinimumSize(520, 420)
         self.results = []
-        self.selected = []
+        self.selected = None
         self._thumbnail_tasks = {}
         self._items_by_thumbnail = {}
         self._init_ui()
@@ -59,7 +59,7 @@ class SearchDialog(QDialog):
         layout.addWidget(heading)
 
         hint = QLabel(
-            "Search YouTube, preview each result, then choose what to add to Downloads."
+            "Search YouTube, preview results, then choose one item to download."
         )
         hint.setObjectName("muted")
         hint.setWordWrap(True)
@@ -92,6 +92,7 @@ class SearchDialog(QDialog):
         self.list = QListWidget()
         self.list.setWordWrap(True)
         self.list.setIconSize(QSize(148, 84))
+        self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         layout.addWidget(self.list, 1)
 
         self.status = QLabel("Ready to search")
@@ -99,19 +100,19 @@ class SearchDialog(QDialog):
         layout.addWidget(self.status)
 
         actions = QHBoxLayout()
-        self.btn_select_all = QPushButton("Select all")
-        self.btn_select_all.clicked.connect(self._select_all)
-        actions.addWidget(self.btn_select_all)
         actions.addStretch()
-
         self.btn_cancel = QPushButton("Cancel")
         self.btn_cancel.clicked.connect(self.reject)
         actions.addWidget(self.btn_cancel)
-
-        self.btn_add = QPushButton("Add selected to Downloads")
+        self.btn_add = QPushButton("Use selected result")
         self.btn_add.setObjectName("primary")
+        self.btn_add.setEnabled(False)
         self.btn_add.clicked.connect(self._add_selected)
         actions.addWidget(self.btn_add)
+        self.list.currentItemChanged.connect(
+            lambda current, _previous: self.btn_add.setEnabled(current is not None)
+        )
+        self.list.itemDoubleClicked.connect(lambda _item: self._add_selected())
         layout.addLayout(actions)
 
     def do_search(self):
@@ -145,8 +146,6 @@ class SearchDialog(QDialog):
                 duration = f"  ·  {seconds // 60}:{seconds % 60:02d}"
 
             item = QListWidgetItem()
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Unchecked)
             item.setText(f"{title}{duration}  ·  {uploader}\nURL: {url}")
             item.setToolTip(url)
             item.setSizeHint(QSize(100, 106))
@@ -169,6 +168,7 @@ class SearchDialog(QDialog):
         else:
             self.status.setText("No results found. Try another search phrase.")
         self.btn_search.setEnabled(True)
+        self.btn_add.setEnabled(False)
 
     def _load_thumbnail(self, url):
         if url in self._thumbnail_tasks:
@@ -201,24 +201,12 @@ class SearchDialog(QDialog):
         self.status.setText(f"Search failed: {error}")
         self.btn_search.setEnabled(True)
 
-    def _select_all(self):
-        for index in range(self.list.count()):
-            self.list.item(index).setCheckState(Qt.CheckState.Checked)
-
     def _add_selected(self):
-        fmt = self.fmt_combo.currentText()
-        quality = self.quality_combo.currentText()
-        self.selected = []
-
-        for index in range(self.list.count()):
-            item = self.list.item(index)
-            if item.checkState() == Qt.CheckState.Checked:
-                data = dict(item.data(Qt.ItemDataRole.UserRole) or {})
-                data["fmt"] = fmt
-                data["quality"] = quality
-                self.selected.append(data)
-
-        if self.selected:
-            self.accept()
-        else:
-            self.status.setText("Select at least one search result first.")
+        item = self.list.currentItem()
+        if item is None:
+            self.status.setText("Select one search result first.")
+            return
+        self.selected = dict(item.data(Qt.ItemDataRole.UserRole) or {})
+        self.selected["fmt"] = self.fmt_combo.currentText()
+        self.selected["quality"] = self.quality_combo.currentText()
+        self.accept()

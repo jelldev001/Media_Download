@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from app_support import find_media_tool
+from app_support import find_media_tool, find_js_runtime
 
 
 def _total_memory_bytes():
@@ -76,6 +76,7 @@ def collect_system_report(storage_path=None):
 
     ffmpeg = find_media_tool("ffmpeg")
     ffprobe = find_media_tool("ffprobe")
+    deno = find_js_runtime()
     warnings = []
     if cores < 2:
         warnings.append("The device has fewer than 2 CPU threads; downloads may feel slow.")
@@ -85,6 +86,8 @@ def collect_system_report(storage_path=None):
         warnings.append("Less than 2 GB free disk space remains; choose another save location.")
     if not ffmpeg:
         warnings.append("FFmpeg was not found; merging streams and MP3 conversion may fail.")
+    if not deno:
+        warnings.append("Deno was not found; full YouTube JavaScript challenge support may be unavailable.")
     # FFprobe is optional for the current download and conversion workflows.
 
     return {
@@ -96,6 +99,7 @@ def collect_system_report(storage_path=None):
         "storage_path": str(disk_path),
         "ffmpeg": ffmpeg,
         "ffprobe": ffprobe,
+        "deno": deno,
         "warnings": warnings,
         "ready": not warnings,
     }
@@ -116,6 +120,7 @@ def format_system_report(report):
         f"Free storage: {shown(report['free_disk_gb'], ' GB')}",
         f"FFmpeg: {report['ffmpeg'] or 'Not found'}",
         f"FFprobe: {report['ffprobe'] or 'Optional · not installed'}",
+        f"Deno: {report.get('deno') or 'Not found'}",
         f"Storage location: {report['storage_path']}",
     ]
     if report["warnings"]:

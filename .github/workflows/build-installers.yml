@@ -20,23 +20,28 @@ jobs:
             label: macOS Intel
             artifact: velo-macos-x64
             platform: macos
+            deno_target: x86_64-apple-darwin
           - os: macos-15
             label: macOS Apple Silicon
             artifact: velo-macos-arm64
             platform: macos
+            deno_target: aarch64-apple-darwin
           - os: windows-latest
             label: Windows x64
             artifact: velo-windows-x64
             platform: windows
+            deno_target: x86_64-pc-windows-msvc
           - os: ubuntu-22.04
             label: Linux x64 (Debian/Ubuntu)
             artifact: velo-linux-x64
             platform: linux
+            deno_target: x86_64-unknown-linux-gnu
 
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
-      VELO_VERSION: "0.1.0-beta.1"
+      VELO_VERSION: "0.1.0-beta.2"
+      DENO_VERSION: "2.9.9"
 
     steps:
       - name: Check out source
@@ -66,6 +71,30 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt -r build-requirements.txt
+
+      - name: Download bundled Deno runtime (macOS / Linux)
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p tools "$RUNNER_TEMP/deno-extract"
+          archive="deno-${{ matrix.deno_target }}.zip"
+          curl --fail --location --retry 3 "https://github.com/denoland/deno/releases/download/v${DENO_VERSION}/${archive}" --output "$RUNNER_TEMP/${archive}"
+          unzip -q "$RUNNER_TEMP/${archive}" -d "$RUNNER_TEMP/deno-extract"
+          install -m 755 "$RUNNER_TEMP/deno-extract/deno" tools/deno
+          tools/deno --version
+
+      - name: Download bundled Deno runtime (Windows)
+        if: matrix.platform == 'windows'
+        shell: powershell
+        run: |
+          $archive = Join-Path $env:TEMP "deno-windows.zip"
+          $extract = Join-Path $env:TEMP "deno-windows"
+          Invoke-WebRequest -Uri "https://github.com/denoland/deno/releases/download/v$env:DENO_VERSION/deno-${{ matrix.deno_target }}.zip" -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+          New-Item -ItemType Directory -Force -Path tools | Out-Null
+          Copy-Item (Join-Path $extract "deno.exe") "tools/deno.exe" -Force
+          & tools/deno.exe --version
 
       - name: Generate application icons
         run: python scripts/build_icons.py
@@ -130,7 +159,7 @@ jobs:
           cp -R dist/Velo/. package/opt/velo/
           cat > package/DEBIAN/control <<'CONTROL'
           Package: velo
-          Version: 0.1.0~beta1
+          Version: 0.1.0~beta2
           Section: multimedia
           Priority: optional
           Architecture: amd64
@@ -170,3 +199,24 @@ jobs:
             dist/*.tar.gz
           if-no-files-found: error
           retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download platform installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: velo-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*

@@ -745,11 +745,19 @@ class MainWindow(QMainWindow):
         refresh = QPushButton("↻  Refresh")
         refresh.clicked.connect(self._load_history)
         actions.addWidget(refresh)
+
+        clean_orphans = QPushButton("Clean old files")
+        clean_orphans.setObjectName("quietButton")
+        clean_orphans.setToolTip(
+            "Select leftover media files in the download folder that are no longer in History"
+        )
+        clean_orphans.clicked.connect(self._clean_orphaned_media_files)
+        actions.addWidget(clean_orphans)
         actions.addStretch()
 
         delete_all = QPushButton("Delete all")
         delete_all.setObjectName("historyDeleteAllButton")
-        delete_all.setToolTip("Remove all entries from download history")
+        delete_all.setToolTip("Remove all History entries and permanently delete their downloaded files")
         delete_all.setStyleSheet(
             "QPushButton#historyDeleteAllButton { background:#3a2524; color:#f29a91; "
             "border:1px solid #56312f; border-radius:8px; padding:9px 13px; font-weight:700; }"
@@ -804,7 +812,7 @@ class MainWindow(QMainWindow):
 
             delete_button = QPushButton("×")
             delete_button.setObjectName("historyDeleteButton")
-            delete_button.setToolTip("Delete this history item")
+            delete_button.setToolTip("Delete this item and its downloaded file from the device")
             delete_button.setFixedSize(34, 34)
             delete_button.setStyleSheet(
                 "QPushButton#historyDeleteButton { background:#3a2524; color:#f29a91; "
@@ -878,40 +886,213 @@ class MainWindow(QMainWindow):
             record = item.data(Qt.ItemDataRole.UserRole)
             self._play_record_from_collection(record, self.db.get_all_downloads())
 
-    def _delete_history_item(self, download_id):
+    @staticmethod
+    def _media_path_key(file_path):
+        """Normalize a recorded media path for duplicate-reference checks."""
+        if not file_path:
+            return None
+        try:
+            return os.path.normcase(
+                os.path.realpath(os.path.abspath(os.path.expanduser(str(file_path))))
+            )
+        except (OSError, TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _delete_media_file(file_path):
+        """Delete one recorded media file, never a directory or symbolic link."""
+        if not file_path:
+            return None
+        media_path = Path(str(file_path)).expanduser()
+        try:
+            if media_path.is_symlink():
+                return "symbolic links are left untouched"
+            if not media_path.exists():
+                return None
+            if not media_path.is_file():
+                return "path is not a regular file"
+            media_path.unlink()
+            return None
+        except (OSError, RuntimeError, ValueError) as exc:
+            return str(exc)
+
+    def _show_media_delete_warnings(self, failures):
+        if not failures:
+            return
+        details = "\n".join(f"• {name}: {error}" for name, error in failures[:5])
+        if len(failures) > 5:
+            details += f"\n• and {len(failures) - 5} more"
+        QMessageBox.warning(
+            self,
+            "Some files could not be deleted",
+            "These files could not be deleted:\n\n"
+            + details,
+        )
+
+    @staticmethod
+    def _path_is_within_directory(file_path, directory):
+        """Return True only when a resolved path is inside the selected download folder."""
+        try:
+            Path(file_path).expanduser().resolve(strict=False).relative_to(
+                Path(directory).expanduser().resolve(strict=False)
+            )
+            return True
+        except (OSError, RuntimeError, ValueError):
+            return False
+
+    def _clean_orphaned_media_files(self):
+        """Let users review old, untracked media files left by earlier app versions."""
+        media_filter = (
+            "Media files (*.mp3 *.mp4 *.m4a *.m4v *.mov *.mkv *.webm *.avi "
+            "*.mpeg *.mpg *.m2ts *.mts *.ts *.3gp *.wmv *.flv *.ogv *.vob "
+            "*.aac *.flac *.wav *.ogg *.opus *.wma *.aiff *.alac)"
+        )
+        selected, _ = QFileDialog.getOpenFileNames(
+            self,
+            "Select old media files not shown in Velo",
+            self.output_dir,
+            media_filter,
+        )
+        if not selected:
+            return
+
+        tracked_paths = {
+            self._media_path_key(record[5])
+            for record in self.db.get_all_downloads()
+            if record[5]
+        }
+        eligible = []
+        skipped = 0
+        for raw_path in selected:
+            path = Path(raw_path).expanduser()
+            media_key = self._media_path_key(raw_path)
+            if (
+                not media_key
+                or media_key in tracked_paths
+                or not self._path_is_within_directory(path, self.output_dir)
+                or path.is_symlink()
+                or not path.is_file()
+            ):
+                skipped += 1
+                continue
+            eligible.append(path)
+
+        if not eligible:
+            QMessageBox.information(
+                self,
+                "No untracked media files selected",
+                "The selected files are tracked by Velo, outside the current download folder, "
+                "or are not regular files. Nothing was deleted.",
+            )
+            return
+
+        names = "\n".join(f"• {path.name}" for path in eligible[:8])
+        if len(eligible) > 8:
+            names += f"\n• and {len(eligible) - 8} more"
         answer = QMessageBox.question(
             self,
-            "Delete history item?",
-            "Remove this item from download history? The downloaded media file will remain on your device.",
+            "Delete selected old media files?",
+            f"Permanently delete {len(eligible)} selected media file(s) from the current "
+            f"download folder? These files are not linked to History.\n\n{names}"
+            "\n\nThis cannot be undone.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        record = next(
-            (item for item in self.db.get_all_downloads() if item[0] == download_id),
-            None,
+
+        failures = []
+        for path in eligible:
+            error = self._delete_media_file(path)
+            if error:
+                failures.append((path.name, error))
+
+        self._update_storage_card()
+        self._show_media_delete_warnings(failures)
+        if skipped:
+            QMessageBox.information(
+                self,
+                "Some files were skipped",
+                f"{skipped} selected file(s) were protected and left untouched.",
+            )
+
+    def _delete_history_item(self, download_id):
+        records = self.db.get_all_downloads()
+        record = next((item for item in records if item[0] == download_id), None)
+        file_name = Path(str(record[5])).name if record and record[5] else ""
+
+        message = (
+            "Remove this item from History and My library and permanently delete "
+            "its downloaded file from this device?"
         )
+        if file_name:
+            message += f"\n\nFile: {file_name}"
+        message += (
+            "\n\nThis cannot be undone. If another History entry references the "
+            "same file, Velo will keep the file until that entry is deleted."
+        )
+        answer = QMessageBox.question(
+            self,
+            "Delete item and downloaded file?",
+            message,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        failures = []
         if record is not None:
             self.player.remove_download(download_id, record[5])
+            media_key = self._media_path_key(record[5])
+            shared_by_another_record = bool(media_key) and any(
+                item[0] != download_id and self._media_path_key(item[5]) == media_key
+                for item in records
+            )
+            if media_key and not shared_by_another_record:
+                error = self._delete_media_file(record[5])
+                if error:
+                    failures.append((file_name or str(record[5]), error))
+
         self.db.delete_download(download_id)
         self._load_history()
+        self._update_storage_card()
+        self._show_media_delete_warnings(failures)
 
     def _delete_all_history(self):
-        if self.history_table.rowCount() == 0:
+        records = self.db.get_all_downloads()
+        if not records:
             return
         answer = QMessageBox.question(
             self,
-            "Delete all history?",
-            "Remove every item from download history? The downloaded media files will remain on your device.",
+            "Delete all history and downloaded files?",
+            "Remove every item from History and My library and permanently delete "
+            "each downloaded file linked to those entries?\n\n"
+            "Other files in the folder that are not tracked by Velo will not be touched. "
+            "This action cannot be undone.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+
         self.player.clear_media()
+        failures = []
+        deleted_paths = set()
+        for record in records:
+            file_path = record[5]
+            media_key = self._media_path_key(file_path)
+            if not media_key or media_key in deleted_paths:
+                continue
+            deleted_paths.add(media_key)
+            error = self._delete_media_file(file_path)
+            if error:
+                failures.append((Path(str(file_path)).name or str(file_path), error))
+
         self.db.delete_all_downloads()
         self._load_history()
+        self._update_storage_card()
+        self._show_media_delete_warnings(failures)
 
     # ------------------------------------------------------------------
     # Utilities

@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import QApplication, QMessageBox
+from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from app_support import resource_path
 from app_version import APP_NAME, ORGANIZATION_NAME
@@ -150,6 +150,49 @@ def verify_media_file_deletion(window):
                 "Delete all must not remove unrelated files from the download folder"
             )
             assert not window.db.get_all_downloads(), "Delete all left database records"
+
+            # Files left behind by older releases have no database row. Let users
+            # select these manually, while protecting tracked files and other folders.
+            orphan = Path(temp_dir) / "old-leftover.m4a"
+            tracked = Path(temp_dir) / "still-listed.mp4"
+            orphan.write_bytes(b"old orphan")
+            tracked.write_bytes(b"still tracked")
+            window.db.add_download(
+                "https://example.com/tracked",
+                "Still tracked",
+                "mp4",
+                "best",
+                str(tracked),
+                "",
+                0,
+            )
+
+            with tempfile.TemporaryDirectory() as outside_dir:
+                outside_file = Path(outside_dir) / "outside.mp4"
+                outside_file.write_bytes(b"outside current output folder")
+                with patch(
+                    "main.QFileDialog.getOpenFileNames",
+                    return_value=(
+                        [str(orphan), str(tracked), str(outside_file)],
+                        "Media files",
+                    ),
+                ):
+                    with patch(
+                        "main.QMessageBox.question",
+                        return_value=QMessageBox.StandardButton.Yes,
+                    ):
+                        with patch("main.QMessageBox.information"):
+                            window._clean_orphaned_media_files()
+
+                assert not orphan.exists(), (
+                    "The reviewed cleanup did not remove an old untracked media file"
+                )
+                assert tracked.is_file(), (
+                    "The reviewed cleanup must not delete a file still tracked by History"
+                )
+                assert outside_file.is_file(), (
+                    "The reviewed cleanup must not delete files outside the selected folder"
+                )
         finally:
             window.db = previous_db
             window.output_dir = previous_output_dir

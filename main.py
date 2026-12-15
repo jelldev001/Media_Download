@@ -745,6 +745,14 @@ class MainWindow(QMainWindow):
         refresh = QPushButton("↻  Refresh")
         refresh.clicked.connect(self._load_history)
         actions.addWidget(refresh)
+
+        clean_orphans = QPushButton("Clean old files")
+        clean_orphans.setObjectName("quietButton")
+        clean_orphans.setToolTip(
+            "Select leftover media files in the download folder that are no longer in History"
+        )
+        clean_orphans.clicked.connect(self._clean_orphaned_media_files)
+        actions.addWidget(clean_orphans)
         actions.addStretch()
 
         delete_all = QPushButton("Delete all")
@@ -920,6 +928,93 @@ class MainWindow(QMainWindow):
             "The History entries were removed, but these files could not be deleted:\n\n"
             + details,
         )
+
+    @staticmethod
+    def _path_is_within_directory(file_path, directory):
+        """Return True only when a resolved path is inside the selected download folder."""
+        try:
+            Path(file_path).expanduser().resolve(strict=False).relative_to(
+                Path(directory).expanduser().resolve(strict=False)
+            )
+            return True
+        except (OSError, RuntimeError, ValueError):
+            return False
+
+    def _clean_orphaned_media_files(self):
+        """Let users review old, untracked media files left by earlier app versions."""
+        media_filter = (
+            "Media files (*.mp3 *.mp4 *.m4a *.m4v *.mov *.mkv *.webm *.avi "
+            "*.mpeg *.mpg *.m2ts *.mts *.ts *.3gp *.wmv *.flv *.ogv *.vob "
+            "*.aac *.flac *.wav *.ogg *.opus *.wma *.aiff *.alac)"
+        )
+        selected, _ = QFileDialog.getOpenFileNames(
+            self,
+            "Select old media files not shown in Velo",
+            self.output_dir,
+            media_filter,
+        )
+        if not selected:
+            return
+
+        tracked_paths = {
+            self._media_path_key(record[5])
+            for record in self.db.get_all_downloads()
+            if record[5]
+        }
+        eligible = []
+        skipped = 0
+        for raw_path in selected:
+            path = Path(raw_path).expanduser()
+            media_key = self._media_path_key(raw_path)
+            if (
+                not media_key
+                or media_key in tracked_paths
+                or not self._path_is_within_directory(path, self.output_dir)
+                or path.is_symlink()
+                or not path.is_file()
+            ):
+                skipped += 1
+                continue
+            eligible.append(path)
+
+        if not eligible:
+            QMessageBox.information(
+                self,
+                "No untracked media files selected",
+                "The selected files are tracked by Velo, outside the current download folder, "
+                "or are not regular files. Nothing was deleted.",
+            )
+            return
+
+        names = "\n".join(f"• {path.name}" for path in eligible[:8])
+        if len(eligible) > 8:
+            names += f"\n• and {len(eligible) - 8} more"
+        answer = QMessageBox.question(
+            self,
+            "Delete selected old media files?",
+            f"Permanently delete {len(eligible)} selected media file(s) from the current "
+            f"download folder? These files are not linked to History.\n\n{names}"
+            "\n\nThis cannot be undone.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        failures = []
+        for path in eligible:
+            error = self._delete_media_file(path)
+            if error:
+                failures.append((path.name, error))
+
+        self._update_storage_card()
+        self._show_media_delete_warnings(failures)
+        if skipped:
+            QMessageBox.information(
+                self,
+                "Some files were skipped",
+                f"{skipped} selected file(s) were protected and left untouched.",
+            )
 
     def _delete_history_item(self, download_id):
         records = self.db.get_all_downloads()

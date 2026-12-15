@@ -142,12 +142,19 @@ jobs:
 
       - name: Create macOS DMG and ZIP
         if: matrix.platform == 'macos'
+        shell: bash
         run: |
-          ditto -c -k --sequesterRsrc --keepParent dist/Velo.app dist/Velo-${{ matrix.asset_suffix }}.zip
+          set -euo pipefail
+          asset_suffix="${{ matrix.asset_suffix }}"
+          # Keep the original beta.2 Mac asset names so existing download URLs stay valid.
+          if [[ "$GITHUB_REF_NAME" == "v0.1.0-beta.2" ]]; then
+            asset_suffix="velo-$asset_suffix"
+          fi
+          ditto -c -k --sequesterRsrc --keepParent dist/Velo.app "dist/Velo-$asset_suffix.zip"
           mkdir -p dist/dmg-staging
           cp -R dist/Velo.app dist/dmg-staging/
           ln -s /Applications dist/dmg-staging/Applications
-          hdiutil create -volname "Velo" -srcfolder dist/dmg-staging -ov -format UDZO dist/Velo-${{ matrix.asset_suffix }}.dmg
+          hdiutil create -volname "Velo" -srcfolder dist/dmg-staging -ov -format UDZO "dist/Velo-$asset_suffix.dmg"
           rm -rf dist/dmg-staging
 
       - name: Create Windows setup executable
@@ -226,4 +233,5 @@ jobs:
         with:
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
+          overwrite_files: true
           files: release-assets/*

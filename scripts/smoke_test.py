@@ -21,10 +21,11 @@ def main():
     app.setApplicationName(APP_NAME)
 
     window = MainWindow()
-    assert window.pages.count() == 6, "Expected all six application pages"
+    assert window.pages.count() == 4, "Expected the four active application pages"
+    assert set(window.nav_buttons) == {0, 1, 2, 3}, "Navigation indexes do not match the page stack"
     assert not QIcon(str(resource_path("assets/velo.png"))).isNull(), "Raster icon did not load"
     assert not window.windowIcon().isNull(), "Vector app logo did not load"
-    assert hasattr(window, "sidebar_system_button"), "System Check button is missing"
+    assert not hasattr(window, "sidebar_system_button"), "Removed System Check control is still present"
     report = collect_system_report(window.output_dir)
     assert report["cpu_cores"] >= 1, "CPU check returned an invalid value"
     assert report["architecture"], "Architecture check returned no value"

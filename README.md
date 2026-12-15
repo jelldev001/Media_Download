@@ -1,6 +1,6 @@
 # Velo — Media Downloader
 
-Velo is a desktop media downloader built with Python, PyQt6, and yt-dlp. It supports media search, downloads, a local library, playlists, and audio/video playback.
+Velo is a desktop media downloader built with Python, PyQt6, and yt-dlp. It supports media search, downloads, a local library, and audio/video playback.
 
 > **Beta release:** Velo 0.1.0-beta.1 is a test release. Features are usable, but compatibility and playback behavior should still be tested on each target OS before calling it stable.
 
@@ -43,9 +43,9 @@ Build on the target OS. PyInstaller does not cross-compile applications.
 
 GitHub Actions builds these packages on native OS runners and stores the artifacts for 30 days. Run the **Build Velo installers** workflow from the Actions tab to build a branch manually.
 
-## Hardware and runtime checks
+## Hardware and runtime requirements
 
-Open **System check** in the left sidebar to inspect OS, CPU architecture, CPU threads, installed RAM, free storage, FFmpeg, and FFprobe. These are advisory checks; low resources show warnings but do not prevent the application from opening.
+Velo no longer includes a separate System Check screen in the sidebar. The installer workflow verifies that the packaged FFmpeg executable is available; media playback and conversion still depend on supported platform codecs.
 
 Recommended baseline: 2 CPU threads, 4 GB RAM, and 2 GB of free storage. FFmpeg is needed for merging separate audio/video streams and MP3 conversion. All installers bundle a platform-specific FFmpeg binary through the imageio-ffmpeg wheel. FFprobe is optional.
 

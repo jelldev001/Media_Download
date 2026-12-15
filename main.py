@@ -7,9 +7,8 @@ from PyQt6.QtCore import Qt, QSettings, QStandardPaths
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QLineEdit, QTextEdit, QPushButton, QLabel, QComboBox, QTableWidget,
-    QTableWidgetItem, QFileDialog, QListWidget, QListWidgetItem,
-    QInputDialog, QMessageBox, QHeaderView, QProgressBar, QFrame,
+    QTextEdit, QPushButton, QLabel, QComboBox, QTableWidget,
+    QTableWidgetItem, QFileDialog, QMessageBox, QHeaderView, QProgressBar, QFrame,
     QStackedWidget, QAbstractItemView
 )
 
@@ -20,9 +19,8 @@ from search_dialog import SearchDialog
 from media_details_dialog import MediaDetailsDialog
 from app_support import resource_path, configure_media_tools
 from app_version import APP_NAME, APP_VERSION, ORGANIZATION_NAME
-from system_info import collect_system_report, format_system_report
+from system_info import collect_system_report
 from theme import apply_app_theme
-
 
 class MainWindow(QMainWindow):
     """Velo desktop UI. Download, history, playlist and playback services stay in their modules."""
@@ -48,30 +46,18 @@ class MainWindow(QMainWindow):
             "output_dir", str(Path.home() / "Downloads" / "Velo")
         )
         self.active_downloaders = {}
-        self.current_playlist_id = None
-        self.queue_states = {}
         self.queue_status_labels = {}
         self.queue_progress_bars = {}
-        self.queue_filter = "all"
         self.library_filter = "all"
         self.nav_buttons = {}
         self.nav_button_meta = {}
-        self.filter_buttons = {}
         self.library_filter_buttons = {}
         self._last_content_page = 0
         self._sidebar_compact = None
         self._content_compact = None
 
         self._init_ui()
-        self.system_report = collect_system_report(self.output_dir)
-        ram = self.system_report["memory_gb"]
-        ram_label = f"{ram} GB RAM" if ram is not None else "RAM n/a"
-        self.local_chip.setText(
-            f"● {self.system_report['architecture']} · {ram_label}"
-        )
-        self.local_chip.setToolTip("Open System check for full device diagnostics.")
         self._load_history()
-        self._load_playlists()
         self._update_storage_card()
 
     # ------------------------------------------------------------------
@@ -92,33 +78,6 @@ class MainWindow(QMainWindow):
         content.setContentsMargins(0, 0, 0, 0)
         content.setSpacing(0)
 
-        header = QFrame()
-        header.setObjectName("topbar")
-        self.topbar = header
-        header_layout = QHBoxLayout(header)
-        self.topbar_layout = header_layout
-        header_layout.setContentsMargins(30, 16, 30, 16)
-        header_layout.setSpacing(14)
-
-        self.global_search = QLineEdit()
-        self.global_search.setObjectName("globalSearch")
-        self.global_search.setPlaceholderText("⌕   Search your media...")
-        self.global_search.setClearButtonEnabled(True)
-        self.global_search.textChanged.connect(self._filter_media_views)
-        header_layout.addWidget(self.global_search, 1)
-
-        self.local_chip = QLabel("●  Local files available")
-        self.local_chip.setObjectName("localChip")
-        header_layout.addWidget(self.local_chip)
-
-        avatar = QLabel("JJ")
-        self.topbar_avatar = avatar
-        avatar.setObjectName("avatar")
-        avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        header_layout.addWidget(avatar)
-
-        content.addWidget(header)
-
         # One shared QMediaPlayer powers both the compact bar and video page.
         self.player = PlayerWidget()
         self.video_page = VideoPlayerPage(self.player.player)
@@ -130,9 +89,7 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self._build_download_tab())   # 0 Downloads
         self.pages.addWidget(self._build_library_tab())    # 1 My library
         self.pages.addWidget(self._build_history_tab())    # 2 History
-        self.pages.addWidget(self._build_discover_tab())   # 3 Discover
-        self.pages.addWidget(self._build_playlist_tab())   # 4 Playlists
-        self.pages.addWidget(self.video_page)               # 5 Video Player
+        self.pages.addWidget(self.video_page)               # 3 Video Player
         content.addWidget(self.pages, 1)
 
         content.addWidget(self.player)
@@ -151,7 +108,7 @@ class MainWindow(QMainWindow):
                 self.player.is_video,
             )
             if self.player.is_video:
-                self._navigate(5)
+                self._navigate(3)
 
     def _build_sidebar(self):
         sidebar = QFrame()
@@ -173,11 +130,6 @@ class MainWindow(QMainWindow):
         self.sidebar_brand_name = brand_name
         brand_name.setObjectName("brandName")
         brand_row.addWidget(brand_name)
-
-        beta = QLabel("BETA")
-        self.sidebar_beta = beta
-        beta.setObjectName("betaTag")
-        brand_row.addWidget(beta)
         brand_row.addStretch()
         layout.addLayout(brand_row)
 
@@ -191,9 +143,7 @@ class MainWindow(QMainWindow):
             ("↓", "Downloads", 0),
             ("▱", "My library", 1),
             ("◷", "History", 2),
-            ("⌕", "Discover", 3),
-            ("♫", "Playlists", 4),
-            ("▣", "Video Player", 5),
+            ("▣", "Video Player", 3),
         ]
         for icon, label, index in nav_items:
             button = QPushButton(f"{icon}    {label}")
@@ -204,29 +154,6 @@ class MainWindow(QMainWindow):
             layout.addWidget(button)
             self.nav_buttons[index] = button
             self.nav_button_meta[index] = (icon, label)
-
-        layout.addSpacing(18)
-        playlist_header = QHBoxLayout()
-        playlist_label = QLabel("PLAYLISTS")
-        self.sidebar_playlist_label = playlist_label
-        playlist_label.setObjectName("eyebrow")
-        playlist_header.addWidget(playlist_label)
-        playlist_header.addStretch()
-
-        add_playlist = QPushButton("+")
-        self.sidebar_add_playlist = add_playlist
-        add_playlist.setObjectName("sidebarAdd")
-        add_playlist.setFixedSize(26, 26)
-        add_playlist.setCursor(Qt.CursorShape.PointingHandCursor)
-        add_playlist.clicked.connect(self._new_playlist)
-        playlist_header.addWidget(add_playlist)
-        layout.addLayout(playlist_header)
-
-        self.playlist_list = QListWidget()
-        self.playlist_list.setObjectName("sidebarPlaylists")
-        self.playlist_list.setMaximumHeight(170)
-        self.playlist_list.currentRowChanged.connect(self._on_playlist_selected)
-        layout.addWidget(self.playlist_list)
 
         layout.addStretch()
 
@@ -257,13 +184,6 @@ class MainWindow(QMainWindow):
         self.storage_usage.setObjectName("storageUsage")
         storage_layout.addWidget(self.storage_usage)
         layout.addWidget(storage)
-
-        system_button = QPushButton("⌘   System check")
-        self.sidebar_system_button = system_button
-        system_button.setObjectName("settingsButton")
-        system_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        system_button.clicked.connect(self._show_system_check)
-        layout.addWidget(system_button)
 
         settings_button = QPushButton("⚙   Storage settings")
         self.sidebar_settings_button = settings_button
@@ -296,30 +216,18 @@ class MainWindow(QMainWindow):
                     "text-align:center;padding:12px 2px;" if compact_sidebar else ""
                 )
             self.sidebar_brand_name.setVisible(not compact_sidebar)
-            self.sidebar_beta.setVisible(not compact_sidebar)
             self.sidebar_eyebrow.setVisible(not compact_sidebar)
-            self.sidebar_playlist_label.setVisible(not compact_sidebar)
-            self.sidebar_add_playlist.setVisible(not compact_sidebar)
-            self.playlist_list.setVisible(not compact_sidebar)
             self.sidebar_storage_card.setVisible(not compact_sidebar)
             self.sidebar_settings_button.setVisible(not compact_sidebar)
-            self.sidebar_system_button.setVisible(not compact_sidebar)
 
         compact_content = width < 960
         if compact_content != self._content_compact:
             self._content_compact = compact_content
             margin = 14 if compact_content else (22 if width < 1200 else 30)
-            for index in range(min(5, self.pages.count())):
+            for index in range(min(4, self.pages.count())):
                 page = self.pages.widget(index)
                 if page and page.layout():
                     page.layout().setContentsMargins(margin, 20 if compact_content else 27, margin, 18 if compact_content else 24)
-            self.topbar_layout.setContentsMargins(
-                14 if compact_content else 30, 12, 14 if compact_content else 30, 12
-            )
-
-        self.local_chip.setVisible(width >= 960)
-        self.topbar_avatar.setVisible(width >= 860)
-
         if hasattr(self, "queue_table"):
             self.queue_table.setColumnHidden(2, width < 860)
             self.queue_table.setColumnHidden(3, width < 1020)
@@ -330,7 +238,7 @@ class MainWindow(QMainWindow):
             self.history_table.setColumnHidden(2, width < 960)
 
     def _navigate(self, index):
-        if index != 5:
+        if index != 3:
             self._last_content_page = index
         self.pages.setCurrentIndex(index)
         for item_index, button in self.nav_buttons.items():
@@ -342,8 +250,8 @@ class MainWindow(QMainWindow):
     def _on_media_changed(self, path, title, is_video):
         self.video_page.set_media(path, title, is_video)
         if is_video:
-            self._navigate(5)
-        elif self.pages.currentIndex() == 5:
+            self._navigate(3)
+        elif self.pages.currentIndex() == 3:
             self._navigate(self._last_content_page)
 
     def _build_download_tab(self):
@@ -434,24 +342,6 @@ class MainWindow(QMainWindow):
 
         layout.addWidget(panel)
 
-        filter_row = QHBoxLayout()
-        for key, label in [
-            ("all", "All downloads"),
-            ("downloading", "In progress"),
-            ("completed", "Completed"),
-            ("queued", "Queued"),
-            ("failed", "Failed"),
-        ]:
-            button = QPushButton(label + "  0")
-            button.setObjectName("filterButton")
-            button.setCheckable(True)
-            button.clicked.connect(lambda checked=False, k=key: self._set_queue_filter(k))
-            filter_row.addWidget(button)
-            self.filter_buttons[key] = button
-        self.filter_buttons["all"].setChecked(True)
-        filter_row.addStretch()
-        layout.addLayout(filter_row)
-
         self.queue_table = QTableWidget(0, 6)
         self.queue_table.setObjectName("queueTable")
         self.queue_table.setHorizontalHeaderLabels([
@@ -526,15 +416,7 @@ class MainWindow(QMainWindow):
         if dialog.exec() and dialog.selected:
             self._apply_search_selection(dialog.selected)
 
-    def _run_discover_search(self):
-        dialog = SearchDialog(self)
-        if self.discover_query.text().strip():
-            dialog.query.setText(self.discover_query.text().strip())
-        if dialog.exec() and dialog.selected:
-            self._apply_search_selection(dialog.selected)
-
     def _apply_search_selection(self, selected):
-        self._search_selection = selected
         self.url_input.setPlainText("\n".join(item["url"] for item in selected))
         first = selected[0]
         self.fmt_combo.setCurrentText(first.get("fmt", "mp4").upper())
@@ -628,7 +510,6 @@ class MainWindow(QMainWindow):
             cancel_button.clicked.connect(lambda checked=False, u=url: self._cancel(u))
             self.queue_table.setCellWidget(row, 5, cancel_button)
 
-            self.queue_states[url] = "downloading"
             self.queue_status_labels[url] = status_label
             self.queue_progress_bars[url] = progress
 
@@ -640,18 +521,17 @@ class MainWindow(QMainWindow):
             self.active_downloaders[url] = downloader
             downloader.start()
 
-        self._update_queue_filters()
+        self._update_queue_count()
 
     def _cancel(self, url):
         downloader = self.active_downloaders.pop(url, None)
         if downloader:
             downloader.requestInterruption()
             downloader.terminate()
-            self.queue_states[url] = "cancelled"
             if url in self.queue_status_labels:
                 self.queue_status_labels[url].setText("Cancelled")
                 self.queue_status_labels[url].setStyleSheet("color:#9aa39c;font-size:11px;")
-            self._update_queue_filters()
+            self._update_queue_count()
 
     def _find_row_by_url(self, url):
         for row in range(self.queue_table.rowCount()):
@@ -665,7 +545,7 @@ class MainWindow(QMainWindow):
         if label:
             label.setText(message)
             label.setToolTip(message)
-        self._update_queue_filters()
+        self._update_queue_count()
 
     def _on_progress(self, url, percent, speed):
         if url not in self.queue_progress_bars:
@@ -680,7 +560,7 @@ class MainWindow(QMainWindow):
         if label and percent >= 0:
             rate = f"{speed / 1024 / 1024:.1f} MB/s" if speed else "Receiving data"
             label.setText(f"Downloading · {percent}% · {rate}")
-        self._update_queue_filters()
+        self._update_queue_count()
 
     def _on_finished(self, url, file_path, title, metadata):
         self.active_downloaders.pop(url, None)
@@ -708,7 +588,6 @@ class MainWindow(QMainWindow):
                 status.setText("Completed")
                 status.setStyleSheet("color:#c4fb59;font-size:11px;")
 
-            self.queue_states[url] = "completed"
             thumbnails = metadata.get("thumbnails") or []
             thumbnail = metadata.get("thumbnail") or next(
                 (item.get("url") for item in reversed(thumbnails)
@@ -744,11 +623,17 @@ class MainWindow(QMainWindow):
 
             self._load_history()
 
-        self._update_queue_filters()
+        self._update_queue_count()
+
+    def _update_queue_count(self):
+        """Keep the queue badge in sync without status-filter controls."""
+        if hasattr(self, "queue_count_badge") and hasattr(self, "queue_table"):
+            self.queue_count_badge.setText(
+                f"{self.queue_table.rowCount()} items in queue"
+            )
 
     def _on_failed(self, url, error):
         self.active_downloaders.pop(url, None)
-        self.queue_states[url] = "failed"
         status = self.queue_status_labels.get(url)
         if status:
             status.setText("Failed · check details")
@@ -759,48 +644,7 @@ class MainWindow(QMainWindow):
             bar.setRange(0, 100)
             bar.setValue(0)
             bar.setStyleSheet("QProgressBar::chunk { background:#d66d65; border-radius:2px; }")
-        self._update_queue_filters()
-
-    def _set_queue_filter(self, filter_key):
-        self.queue_filter = filter_key
-        for key, button in self.filter_buttons.items():
-            button.setChecked(key == filter_key)
-        self._update_queue_filters()
-
-    def _update_queue_filters(self):
-        counts = {
-            "all": len(self.queue_states),
-            "downloading": sum(value == "downloading" for value in self.queue_states.values()),
-            "completed": sum(value == "completed" for value in self.queue_states.values()),
-            "queued": sum(value == "queued" for value in self.queue_states.values()),
-            "failed": sum(value in {"failed", "cancelled"} for value in self.queue_states.values()),
-        }
-        labels = {
-            "all": "All downloads",
-            "downloading": "In progress",
-            "completed": "Completed",
-            "queued": "Queued",
-            "failed": "Failed",
-        }
-        for key, button in self.filter_buttons.items():
-            button.setText(f"{labels[key]}  {counts[key]}")
-        for row in range(self.queue_table.rowCount()):
-            item = self.queue_table.item(row, 0)
-            url = item.text() if item else ""
-            state = self.queue_states.get(url, "queued")
-            visible = self.queue_filter == "all"
-            if self.queue_filter == "downloading":
-                visible = state == "downloading"
-            elif self.queue_filter == "completed":
-                visible = state == "completed"
-            elif self.queue_filter == "queued":
-                visible = state == "queued"
-            elif self.queue_filter == "failed":
-                visible = state in {"failed", "cancelled"}
-            self.queue_table.setRowHidden(row, not visible)
-        self.queue_count_badge.setText(
-            f"{counts['all']} items in queue"
-        )
+        self._update_queue_count()
 
     # ------------------------------------------------------------------
     # Library and history
@@ -851,22 +695,18 @@ class MainWindow(QMainWindow):
         self.library_filter = filter_key
         for key, button in self.library_filter_buttons.items():
             button.setChecked(key == filter_key)
-        self._apply_library_filter(self.global_search.text())
+        self._apply_library_filter()
 
-    def _apply_library_filter(self, query=""):
+    def _apply_library_filter(self):
         counts = {"all": self.library_table.rowCount(), "video": 0, "audio": 0}
-        query = (query or "").strip().lower()
         for row in range(self.library_table.rowCount()):
-            name_item = self.library_table.item(row, 0)
             type_item = self.library_table.item(row, 1)
             media_type = type_item.text().lower() if type_item else "other"
             counts["video"] += media_type == "video"
             counts["audio"] += media_type == "audio"
 
-            name = name_item.text().lower() if name_item else ""
             matches_type = self.library_filter == "all" or media_type == self.library_filter
-            matches_query = not query or query in name
-            self.library_table.setRowHidden(row, not (matches_type and matches_query))
+            self.library_table.setRowHidden(row, not matches_type)
 
         labels = {"all": "All media", "video": "Videos", "audio": "Audio"}
         for key, button in self.library_filter_buttons.items():
@@ -972,8 +812,7 @@ class MainWindow(QMainWindow):
                 )
                 self.library_table.setCellWidget(library_row, 4, play)
 
-        self._filter_media_views(self.global_search.text() if hasattr(self, "global_search") else "")
-
+        self._apply_library_filter()
 
     def _play_record_from_collection(self, selected_record, records):
         """Play a selected item and keep the remaining collection as the player queue."""
@@ -1040,230 +879,8 @@ class MainWindow(QMainWindow):
                 os.system(f'xdg-open "{folder}"')
 
     # ------------------------------------------------------------------
-    # Discover
-    # ------------------------------------------------------------------
-    def _build_discover_tab(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(30, 27, 30, 24)
-        layout.setSpacing(16)
-
-        title = QLabel("Discover")
-        title.setObjectName("pageTitle")
-        subtitle = QLabel("Find something worth keeping.")
-        subtitle.setObjectName("pageSubtitle")
-        layout.addWidget(title)
-        layout.addWidget(subtitle)
-
-        panel = QFrame()
-        panel.setObjectName("panel")
-        panel_layout = QVBoxLayout(panel)
-        panel_layout.setContentsMargins(24, 24, 24, 24)
-        panel_layout.setSpacing(15)
-
-        headline = QLabel("Find your next favorite.")
-        headline.setStyleSheet("font-size:22px;font-weight:750;color:#f1f4ed;")
-        panel_layout.addWidget(headline)
-
-        detail = QLabel("Search YouTube for music, videos and creators, then add your picks to the download queue.")
-        detail.setObjectName("pageSubtitle")
-        detail.setWordWrap(True)
-        panel_layout.addWidget(detail)
-
-        search_row = QHBoxLayout()
-        self.discover_query = QLineEdit()
-        self.discover_query.setPlaceholderText("Search songs, videos, channels...")
-        self.discover_query.returnPressed.connect(self._run_discover_search)
-        search_row.addWidget(self.discover_query, 1)
-
-        search_button = QPushButton("⌕  Search media")
-        search_button.setObjectName("primaryButton")
-        search_button.clicked.connect(self._run_discover_search)
-        search_row.addWidget(search_button)
-        panel_layout.addLayout(search_row)
-
-        layout.addWidget(panel)
-        layout.addStretch()
-        return page
-
-    # ------------------------------------------------------------------
-    # Playlists
-    # ------------------------------------------------------------------
-    def _build_playlist_tab(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(30, 27, 30, 24)
-        layout.setSpacing(15)
-
-        title = QLabel("Playlists")
-        title.setObjectName("pageTitle")
-        self.playlist_page_subtitle = QLabel("Organize your saved media into collections.")
-        self.playlist_page_subtitle.setObjectName("pageSubtitle")
-        layout.addWidget(title)
-        layout.addWidget(self.playlist_page_subtitle)
-
-        self.pl_items = QListWidget()
-        self.pl_items.itemDoubleClicked.connect(self._play_playlist_item)
-        layout.addWidget(self.pl_items, 1)
-
-        actions = QHBoxLayout()
-        add_history = QPushButton("＋  Add from history")
-        add_history.clicked.connect(self._add_history_to_playlist)
-        play_all = QPushButton("▶  Play first item")
-        play_all.clicked.connect(self._play_all_playlist)
-        delete = QPushButton("Delete playlist")
-        delete.clicked.connect(self._delete_playlist)
-        actions.addWidget(add_history)
-        actions.addWidget(play_all)
-        actions.addStretch()
-        actions.addWidget(delete)
-        layout.addLayout(actions)
-        return page
-
-    def _load_playlists(self):
-        if not hasattr(self, "playlist_list"):
-            return
-        selected_id = self.current_playlist_id
-        self.playlist_list.blockSignals(True)
-        self.playlist_list.clear()
-        selected_row = -1
-        for playlist in self.db.get_playlists():
-            item = QListWidgetItem("♫   " + playlist[1])
-            item.setData(Qt.ItemDataRole.UserRole, playlist[0])
-            self.playlist_list.addItem(item)
-            if playlist[0] == selected_id:
-                selected_row = self.playlist_list.count() - 1
-        self.playlist_list.blockSignals(False)
-
-        if self.playlist_list.count() and selected_row < 0:
-            selected_row = 0
-        if selected_row >= 0:
-            self.playlist_list.setCurrentRow(selected_row)
-            self._on_playlist_selected(selected_row)
-        else:
-            self.current_playlist_id = None
-            self.pl_items.clear()
-            self.playlist_page_subtitle.setText("Create a playlist to organize your saved media.")
-
-    def _new_playlist(self):
-        name, accepted = QInputDialog.getText(self, "New playlist", "Playlist name:")
-        if accepted and name.strip():
-            playlist_id = self.db.create_playlist(name.strip())
-            if playlist_id:
-                self.current_playlist_id = playlist_id
-                self._load_playlists()
-                self._navigate(4)
-            else:
-                QMessageBox.warning(self, "Name already used", "Choose a different playlist name.")
-
-    def _delete_playlist(self):
-        item = self.playlist_list.currentItem()
-        if not item:
-            return
-        playlist_id = item.data(Qt.ItemDataRole.UserRole)
-        name = item.text().replace("♫   ", "")
-        result = QMessageBox.question(
-            self, "Delete playlist", f"Delete '{name}'?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-        )
-        if result == QMessageBox.StandardButton.Yes:
-            self.db.delete_playlist(playlist_id)
-            self.current_playlist_id = None
-            self._load_playlists()
-
-    def _on_playlist_selected(self, row):
-        if row < 0:
-            self.current_playlist_id = None
-            if hasattr(self, "pl_items"):
-                self.pl_items.clear()
-            return
-        item = self.playlist_list.item(row)
-        if not item:
-            return
-        self.current_playlist_id = item.data(Qt.ItemDataRole.UserRole)
-        if hasattr(self, "playlist_page_subtitle"):
-            self.playlist_page_subtitle.setText(item.text().replace("♫   ", ""))
-        self._load_playlist_items()
-
-    def _load_playlist_items(self):
-        if not hasattr(self, "pl_items"):
-            return
-        self.pl_items.clear()
-        if not self.current_playlist_id:
-            return
-        for record in self.db.get_playlist_items(self.current_playlist_id):
-            item = QListWidgetItem(f"{record[2]}     ·     {record[3].upper()}")
-            item.setData(Qt.ItemDataRole.UserRole, record)
-            self.pl_items.addItem(item)
-
-    def _add_history_to_playlist(self):
-        if not self.current_playlist_id:
-            QMessageBox.warning(self, "No playlist selected", "Create or select a playlist first.")
-            return
-        value, accepted = QInputDialog.getText(
-            self, "Add from history",
-            "Enter history row numbers separated by commas (for example 1,3,5),\n"
-            "or leave blank to add all history items."
-        )
-        if not accepted:
-            return
-        history = self.db.get_all_downloads()
-        if not value.strip():
-            for record in history:
-                self.db.add_to_playlist(self.current_playlist_id, record[0])
-        else:
-            try:
-                indexes = [int(part.strip()) - 1 for part in value.split(",") if part.strip()]
-                for index in indexes:
-                    if 0 <= index < len(history):
-                        self.db.add_to_playlist(self.current_playlist_id, history[index][0])
-            except ValueError:
-                QMessageBox.warning(self, "Invalid selection", "Use comma-separated row numbers.")
-        self._load_playlist_items()
-
-    def _play_playlist_item(self, item):
-        selected_record = item.data(Qt.ItemDataRole.UserRole)
-        records = self.db.get_playlist_items(self.current_playlist_id) if self.current_playlist_id else []
-        self._play_record_from_collection(selected_record, records)
-
-    def _play_all_playlist(self):
-        if not self.current_playlist_id:
-            return
-        records = self.db.get_playlist_items(self.current_playlist_id)
-        first_available = next(
-            (record for record in records if record[5] and os.path.isfile(record[5])),
-            None
-        )
-        if first_available:
-            self._play_record_from_collection(first_available, records)
-
-    # ------------------------------------------------------------------
     # Utilities
     # ------------------------------------------------------------------
-    def _filter_media_views(self, query):
-        value = query.strip().lower()
-        for table, title_column in [
-            (getattr(self, "history_table", None), 0),
-            (getattr(self, "queue_table", None), 1),
-        ]:
-            if table is None:
-                continue
-            for row in range(table.rowCount()):
-                item = table.item(row, title_column)
-                text = item.text().lower() if item else ""
-                table.setRowHidden(row, bool(value) and value not in text)
-
-        if hasattr(self, "library_table"):
-            self._apply_library_filter(value)
-
-    def _show_system_check(self):
-        report = collect_system_report(self.output_dir)
-        self.system_report = report
-        title = "System check · Ready" if report["ready"] else "System check · Attention"
-        show = QMessageBox.information if report["ready"] else QMessageBox.warning
-        show(self, title, format_system_report(report))
-
-
     def _update_storage_card(self):
         target = self.output_dir
         while target and not os.path.exists(target):
@@ -1305,12 +922,10 @@ class MainWindow(QMainWindow):
             value /= 1024
         return f"{value:.1f} TB"
 
-
     def closeEvent(self, event):
         if hasattr(self, "player"):
             self.player.save_state()
         super().closeEvent(event)
-
 
 def main():
     smoke_test = "--smoke-test" in sys.argv
@@ -1324,9 +939,10 @@ def main():
     window = MainWindow()
     if smoke_test:
         app.processEvents()
-        if window.pages.count() != 6:
-            raise SystemExit("The frozen app did not initialize all pages.")
-        if not window.system_report.get("ffmpeg"):
+        if window.pages.count() != 4:
+            raise SystemExit("The frozen app did not initialize all active pages.")
+        system_report = collect_system_report(window.output_dir)
+        if not system_report.get("ffmpeg"):
             raise SystemExit("The bundled FFmpeg executable was not found.")
         if window.windowIcon().isNull():
             raise SystemExit("The app logo could not be loaded.")
@@ -1337,7 +953,6 @@ def main():
         os._exit(0)
     window.show()
     sys.exit(app.exec())
-
 
 if __name__ == "__main__":
     main()

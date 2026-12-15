@@ -9,10 +9,6 @@ APP_STYLESHEET = """
                 background: #171a1a;
                 border-right: 1px solid #292e2d;
             }
-            #topbar {
-                background: #111414;
-                border-bottom: 1px solid #282d2c;
-            }
             #brandIcon {
                 background: #c4fb59;
                 color: #18200d;
@@ -21,10 +17,6 @@ APP_STYLESHEET = """
                 font-weight: 800;
             }
             #brandName { font-size: 25px; font-weight: 750; letter-spacing: -1px; }
-            #betaTag {
-                color: #9da39d; background: #252a29; border-radius: 7px;
-                padding: 5px 7px; font-size: 9px; font-weight: 700;
-            }
             #eyebrow {
                 color: #7d8580; font-size: 9px; font-weight: 700;
                 letter-spacing: 1.2px;
@@ -37,22 +29,6 @@ APP_STYLESHEET = """
             QPushButton#navButton:hover { background: #222725; color: #eef2e9; }
             QPushButton#navButton:checked {
                 background: #26311b; color: #c7ff62; font-weight: 700;
-            }
-            #sidebarAdd {
-                background: transparent; border: 0; color: #9ba29c;
-                font-size: 20px; border-radius: 7px;
-            }
-            #sidebarAdd:hover { color: #c7ff62; background: #252a27; }
-            #sidebarPlaylists {
-                background: transparent; border: 0; color: #a9b0aa;
-                outline: 0; padding: 2px 0;
-            }
-            #sidebarPlaylists::item {
-                border-radius: 7px; padding: 9px 8px;
-            }
-            #sidebarPlaylists::item:hover { background: #222725; }
-            #sidebarPlaylists::item:selected {
-                background: #222725; color: #d7f6a2;
             }
             #storageCard {
                 background: #202524; border: 1px solid #2b3230; border-radius: 12px;
@@ -69,20 +45,6 @@ APP_STYLESHEET = """
                 border: 0; padding: 10px 4px; border-radius: 7px;
             }
             #settingsButton:hover { color: #e7eee3; background: #222725; }
-            #globalSearch {
-                background: #1b201f; border: 1px solid #272e2b; border-radius: 9px;
-                padding: 11px 14px; color: #edf0ea; selection-background-color: #405329;
-            }
-            #globalSearch:focus { border: 1px solid #8cae51; }
-            #localChip {
-                background: #202523; color: #aeb6af; border: 1px solid #2d3531;
-                border-radius: 9px; padding: 9px 12px; font-size: 11px;
-            }
-            #avatar {
-                background: #2b302e; border: 1px solid #3a413d; color: #eef1e9;
-                border-radius: 18px; min-width: 34px; min-height: 34px;
-                font-size: 11px; font-weight: 700;
-            }
             QLabel#pageTitle { font-size: 28px; font-weight: 750; color: #f2f4ef; }
             QLabel#pageSubtitle { color: #8f9891; font-size: 12px; }
             QLabel#muted { color: #8e9790; }

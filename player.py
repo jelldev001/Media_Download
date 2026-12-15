@@ -299,6 +299,12 @@ class PlayerWidget(QWidget):
         if self.current_index + 1 < len(self.queue):
             self._play_index(self.current_index + 1, start_playback=True)
 
+    def _sync_queue_buttons(self):
+        has_previous = self.current_index > 0
+        has_next = 0 <= self.current_index < len(self.queue) - 1
+        self.btn_previous.setEnabled(has_previous)
+        self.btn_next.setEnabled(has_next)
+
     @staticmethod
     def _normalized_path(path):
         return os.path.normcase(os.path.abspath(str(path))) if path else ""

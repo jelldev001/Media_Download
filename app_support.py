@@ -11,8 +11,30 @@ def resource_path(relative_path):
     return root / relative_path
 
 
+def _system_media_tool_directories():
+    """Return common installation directories that GUI apps may omit from PATH."""
+    if sys.platform == "darwin":
+        # Homebrew uses /opt/homebrew on Apple Silicon and /usr/local on Intel.
+        return (
+            Path("/opt/homebrew/bin"),
+            Path("/usr/local/bin"),
+            Path("/opt/local/bin"),
+        )
+    if os.name == "nt":
+        program_files = Path(os.environ.get("ProgramFiles", "C:/Program Files"))
+        program_files_x86 = Path(
+            os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")
+        )
+        return (
+            program_files / "ffmpeg" / "bin",
+            program_files_x86 / "ffmpeg" / "bin",
+            Path.home() / "scoop" / "apps" / "ffmpeg" / "current" / "bin",
+        )
+    return (Path("/usr/local/bin"), Path("/usr/bin"), Path("/bin"))
+
+
 def find_media_tool(name):
-    """Find a bundled ffmpeg/ffprobe first, then use the system installation."""
+    """Find a bundled executable, then a system install, then imageio's FFmpeg."""
     executable = f"{name}.exe" if os.name == "nt" and not name.endswith(".exe") else name
     bundled_dirs = (
         resource_path("bin"),
@@ -23,15 +45,28 @@ def find_media_tool(name):
         if candidate.is_file():
             return str(candidate)
 
+    # Prefer a complete system FFmpeg installation over imageio-ffmpeg.
+    # imageio's binary has a platform-specific filename and no matching ffprobe,
+    # while yt-dlp expects the standard ffmpeg/ffprobe executable names.
+    candidate = shutil.which(executable)
+    if candidate:
+        return candidate
+
+    for directory in _system_media_tool_directories():
+        candidate = directory / executable
+        if candidate.is_file():
+            return str(candidate)
+
     if name == "ffmpeg":
         try:
             import imageio_ffmpeg
+
             candidate = imageio_ffmpeg.get_ffmpeg_exe()
             if Path(candidate).is_file():
                 return candidate
         except (ImportError, RuntimeError, OSError):
             pass
-    return shutil.which(executable)
+    return None
 
 
 def find_js_runtime():
@@ -50,9 +85,8 @@ def find_js_runtime():
 
 
 def get_ffmpeg_location():
-    """Return the directory yt-dlp should use for ffmpeg and ffprobe."""
-    ffmpeg = find_media_tool("ffmpeg")
-    return str(Path(ffmpeg).parent) if ffmpeg else None
+    """Return the actual FFmpeg executable path accepted by yt-dlp."""
+    return find_media_tool("ffmpeg")
 
 
 def configure_media_tools():

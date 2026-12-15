@@ -11,14 +11,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from yt_dlp import YoutubeDL
+from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
 
-from app_support import resource_path
+from app_support import get_ffmpeg_location, resource_path
 from app_version import APP_NAME, ORGANIZATION_NAME
 from database import Database
 from downloader import validate_single_url
 from search_dialog import SearchDialog
 from main import MainWindow
 from system_info import collect_system_report
+
+
+def verify_ffmpeg_resolution():
+    """Ensure yt-dlp receives a real FFmpeg executable, not just its folder."""
+    ffmpeg_path = get_ffmpeg_location()
+    assert ffmpeg_path, "FFmpeg could not be located"
+    assert Path(ffmpeg_path).is_file(), f"FFmpeg path does not exist: {ffmpeg_path}"
+
+    with YoutubeDL({"quiet": True, "ffmpeg_location": ffmpeg_path}) as ydl:
+        executables = FFmpegPostProcessor(ydl)._determine_executables()
+    resolved_ffmpeg = executables.get("ffmpeg")
+    assert resolved_ffmpeg and Path(resolved_ffmpeg).is_file(), (
+        f"yt-dlp resolved a missing FFmpeg executable: {resolved_ffmpeg}"
+    )
 
 
 def verify_history_deletion():
@@ -249,6 +265,7 @@ def verify_single_url_workflow():
 
 
 def main():
+    verify_ffmpeg_resolution()
     verify_history_deletion()
     verify_single_url_workflow()
     app = QApplication([])

@@ -25,10 +25,13 @@ def verify_history_deletion():
         playlist_id = database.create_playlist("Smoke test")
 
         def playlist_link_count():
-            with sqlite3.connect(database.db_path) as connection:
+            connection = sqlite3.connect(database.db_path)
+            try:
                 return connection.execute(
                     "SELECT COUNT(*) FROM playlist_items"
                 ).fetchone()[0]
+            finally:
+                connection.close()
 
         media_path = Path(temp_dir) / "keep-this-file.mp4"
         media_path.write_bytes(b"local media placeholder")
@@ -63,6 +66,36 @@ def verify_history_deletion():
         assert media_path.is_file(), "Delete all must not delete the downloaded media file"
 
 
+def verify_player_cleanup(window):
+    """A deleted library record must not remain playable through a stale queue."""
+    player = window.player
+    player.clear_media()
+    stale_path = str(Path(tempfile.gettempdir()) / "velo-deleted-smoke-test.mp4")
+
+    player.queue = [{
+        "path": stale_path,
+        "title": "Deleted media",
+        "download_id": 987654321,
+    }]
+    player.current_index = 0
+    player.current_file = stale_path
+    player.current_title = "Deleted media"
+    player.current_download_id = 987654321
+    player.remove_download(987654321, stale_path)
+
+    assert player.current_file is None, "Deleting the active item did not stop the player"
+    assert not player.queue, "Deleted media remained in the player queue"
+    assert not player.settings.value("player/current_file", ""), "Deleted media path remained persisted"
+
+    player.queue = [{"path": stale_path, "title": "Legacy stale media"}]
+    player.current_index = 0
+    player.current_file = stale_path
+    player.current_title = "Legacy stale media"
+    player.current_download_id = None
+    assert not player.reconcile_downloads([]), "A stale legacy player item survived startup reconciliation"
+    assert player.current_file is None, "Startup reconciliation did not clear deleted media"
+
+
 def main():
     verify_history_deletion()
     app = QApplication([])
@@ -74,6 +107,7 @@ def main():
     assert set(window.nav_buttons) == {0, 1, 2, 3}, "Navigation indexes do not match the page stack"
     assert window.history_delete_all_button.text() == "Delete all", "History clear control is missing"
     assert window.history_table.columnCount() == 5, "History table has an unexpected action-column layout"
+    verify_player_cleanup(window)
     assert not QIcon(str(resource_path("assets/velo.png"))).isNull(), "Raster icon did not load"
     assert not window.windowIcon().isNull(), "Vector app logo did not load"
     assert not hasattr(window, "sidebar_system_button"), "Removed System Check control is still present"

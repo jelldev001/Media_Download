@@ -1,5 +1,6 @@
 """Create the real Qt window off-screen and verify critical startup paths."""
 import os
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -22,6 +23,13 @@ def verify_history_deletion():
     with tempfile.TemporaryDirectory() as temp_dir:
         database = Database(str(Path(temp_dir) / "history.db"))
         playlist_id = database.create_playlist("Smoke test")
+
+        def playlist_link_count():
+            with sqlite3.connect(database.db_path) as connection:
+                return connection.execute(
+                    "SELECT COUNT(*) FROM playlist_items"
+                ).fetchone()[0]
+
         media_path = Path(temp_dir) / "keep-this-file.mp4"
         media_path.write_bytes(b"local media placeholder")
 
@@ -37,7 +45,7 @@ def verify_history_deletion():
         database.add_to_playlist(playlist_id, single_id)
         database.delete_download(single_id)
         assert not database.get_all_downloads(), "Single-item delete did not clear history"
-        assert not database.get_playlist_items(playlist_id), "Single-item delete left an orphan playlist item"
+        assert playlist_link_count() == 0, "Single-item delete left an orphan playlist item"
         assert media_path.is_file(), "Deleting history must not delete the downloaded media file"
 
         first_id = database.add_download(
@@ -50,7 +58,7 @@ def verify_history_deletion():
         database.add_to_playlist(playlist_id, second_id)
         database.delete_all_downloads()
         assert not database.get_all_downloads(), "Delete all did not clear download history"
-        assert not database.get_playlist_items(playlist_id), "Delete all left orphan playlist items"
+        assert playlist_link_count() == 0, "Delete all left orphan playlist items"
         assert database.get_playlists(), "Clearing history should keep saved playlist names"
         assert media_path.is_file(), "Delete all must not delete the downloaded media file"
 

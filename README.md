@@ -1,8 +1,10 @@
-# Media_Download
+# Velo — Media Downloader
 
-A desktop media downloader built with Python, PyQt6, and yt-dlp.
+Velo is a desktop media downloader built with Python, PyQt6, and yt-dlp. It supports media search, downloads, a local library, and audio/video playback.
 
-## Setup
+> **Beta release:** Velo 0.1.0-beta.1 is a test release. Features are usable, but compatibility and playback behavior should still be tested on each target OS before calling it stable.
+
+## Run from source
 
 ```bash
 python3 -m venv venv
@@ -11,15 +13,51 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
+On Windows PowerShell, activate the environment with `.\venv\Scripts\Activate.ps1`.
+
 ## Requirements
 
-- Python 3.13
-- PyQt6
-- yt-dlp
-- requests
-- FFmpeg (external dependency for audio extraction and media stream merging)
+- Python 3.13 when running from source.
+- PyQt6 for the desktop interface and media player.
+- yt-dlp and requests for supported media sources and metadata.
+- imageio-ffmpeg provides the bundled FFmpeg executable; FFprobe is optional.
+
+## Build installers
+
+Install the build tools and generate the platform icons:
+
+```bash
+python -m pip install -r requirements.txt -r build-requirements.txt
+python scripts/build_icons.py
+python scripts/smoke_test.py
+python scripts/build_app.py
+```
+
+Build on the target OS. PyInstaller does not cross-compile applications.
+
+| OS | Installer / package | CPU architecture |
+|---|---|---|
+| macOS | DMG and ZIP | Intel x64 and Apple Silicon ARM64 |
+| Windows | Setup EXE | x64 |
+| Linux | DEB and portable TAR.GZ | x64; DEB targets Debian/Ubuntu |
+
+GitHub Actions builds these packages on native OS runners and stores the artifacts for 30 days. Run the **Build Velo installers** workflow from the Actions tab to build a branch manually.
+
+## Hardware and runtime requirements
+
+Velo no longer includes a separate System Check screen in the sidebar. The installer workflow verifies that the packaged FFmpeg executable is available; media playback and conversion still depend on supported platform codecs.
+
+Recommended baseline: 2 CPU threads, 4 GB RAM, and 2 GB of free storage. FFmpeg is needed for merging separate audio/video streams and MP3 conversion. All installers bundle a platform-specific FFmpeg binary through the imageio-ffmpeg wheel. FFprobe is optional.
+
+## Application data
+
+Velo stores its database in the operating system's user application-data directory. Downloads default to `~/Downloads/Velo`. The virtual environment, build output, and local database are not part of the installer.
+
+## macOS and Windows security notices
+
+The macOS app and Windows installer are currently unsigned. macOS Gatekeeper or Windows SmartScreen may show a first-run warning. Signing and notarization require developer certificates that are not included in this repository.
 
 ## Project documentation
 
-- [Project report](docs/PROJECT_REPORT.md) — problem statement, objectives, scope, architecture, flowcharts, database design, code excerpts, test checklist, limitations, and references.
-- [Presentation guide](docs/PRESENTATION_GUIDE.md) — 10-minute presentation plan, live demo checklist, and Q&A preparation for the 15-minute question period.
+- [Project report](docs/PROJECT_REPORT.md)
+- [Presentation guide](docs/PRESENTATION_GUIDE.md)

@@ -1,0 +1,172 @@
+name: Build Velo installers
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15-intel
+            label: macOS Intel
+            artifact: velo-macos-x64
+            platform: macos
+          - os: macos-15
+            label: macOS Apple Silicon
+            artifact: velo-macos-arm64
+            platform: macos
+          - os: windows-latest
+            label: Windows x64
+            artifact: velo-windows-x64
+            platform: windows
+          - os: ubuntu-22.04
+            label: Linux x64 (Debian/Ubuntu)
+            artifact: velo-linux-x64
+            platform: linux
+
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      VELO_VERSION: "0.1.0-beta.1"
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            build-requirements.txt
+
+      - name: Install Linux system libraries
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 libxcb-xfixes0 libxcb-shape0 libxcb-sync1 libxcb-xkb1 libpulse0 dpkg-dev
+
+      - name: Install Inno Setup on Windows
+        if: matrix.platform == 'windows'
+        shell: powershell
+        run: choco install innosetup --no-progress -y
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r build-requirements.txt
+
+      - name: Generate application icons
+        run: python scripts/build_icons.py
+
+      - name: Compile and smoke-test the app
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m compileall -q .
+          python scripts/smoke_test.py
+
+      - name: Build application bundle
+        run: python scripts/build_app.py
+
+      - name: Set minimum macOS version in app metadata
+        if: matrix.platform == 'macos'
+        run: |
+          PLIST=dist/Velo.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 13.0" "$PLIST" 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 13.0" "$PLIST"
+
+      - name: Verify frozen macOS application
+        if: matrix.platform == 'macos'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: dist/Velo.app/Contents/MacOS/Velo --smoke-test
+
+      - name: Verify frozen Windows application
+        if: matrix.platform == 'windows'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: dist/Velo/Velo.exe --smoke-test
+
+      - name: Verify frozen Linux application
+        if: matrix.platform == 'linux'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: dist/Velo/Velo --smoke-test
+
+      - name: Create macOS DMG and ZIP
+        if: matrix.platform == 'macos'
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent dist/Velo.app dist/Velo-${{ matrix.artifact }}.zip
+          mkdir -p dist/dmg-staging
+          cp -R dist/Velo.app dist/dmg-staging/
+          ln -s /Applications dist/dmg-staging/Applications
+          hdiutil create -volname "Velo" -srcfolder dist/dmg-staging -ov -format UDZO dist/Velo-${{ matrix.artifact }}.dmg
+          rm -rf dist/dmg-staging
+
+      - name: Create Windows setup executable
+        if: matrix.platform == 'windows'
+        shell: powershell
+        run: |
+          iscc /DMyAppVersion=$env:VELO_VERSION installer/windows/Velo.iss
+
+      - name: Create Linux DEB and portable archive
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p package/DEBIAN package/opt/velo package/usr/bin package/usr/share/applications package/usr/share/icons/hicolor/512x512/apps
+          cp -R dist/Velo/. package/opt/velo/
+          cat > package/DEBIAN/control <<'CONTROL'
+          Package: velo
+          Version: 0.1.0~beta1
+          Section: multimedia
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Velo maintainers
+          Depends: libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-xinerama0, libxcb-xfixes0, libxcb-shape0, libxcb-sync1, libxcb-xkb1, libpulse0
+          Description: Velo desktop media downloader
+           Download and organize media with a desktop Qt interface.
+          CONTROL
+          cat > package/usr/bin/velo <<'LAUNCHER'
+          #!/bin/sh
+          exec /opt/velo/Velo "$@"
+          LAUNCHER
+          chmod 755 package/usr/bin/velo
+          cat > package/usr/share/applications/velo.desktop <<'DESKTOP'
+          [Desktop Entry]
+          Type=Application
+          Name=Velo
+          Comment=Desktop media downloader
+          Exec=velo
+          Icon=velo
+          Categories=AudioVideo;Network;
+          Terminal=false
+          DESKTOP
+          install -m 644 assets/velo.png package/usr/share/icons/hicolor/512x512/apps/velo.png
+          dpkg-deb --build package dist/Velo-Linux-x64.deb
+          tar -czf dist/Velo-Linux-x64.tar.gz -C dist Velo
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.exe
+            dist/*.deb
+            dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30

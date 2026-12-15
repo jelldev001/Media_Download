@@ -35,6 +35,7 @@ class PlayerWidget(QWidget):
         self._restoring = False
         self._position_dirty = False
         self._slider_is_dragging = False
+        self._start_playback_after_load = None
 
         self._init_ui()
         self._connect_signals()
@@ -223,7 +224,7 @@ class PlayerWidget(QWidget):
         self.queue = tracks
         self.current_index = max(0, min(start_index, len(tracks) - 1))
         self._sync_queue_buttons()
-        self._play_index(self.current_index, auto_play=True)
+        self._play_index(self.current_index, start_playback=True)
         self._save_state()
         return True
 
@@ -235,9 +236,9 @@ class PlayerWidget(QWidget):
         self.queue = [{"path": path, "title": title or os.path.basename(path)}]
         self.current_index = 0
         self._sync_queue_buttons()
-        self._play_index(0, auto_play=True)
+        self._play_index(0, start_playback=True)
 
-    def _play_index(self, index, auto_play=True, restore_position=0):
+    def _play_index(self, index, start_playback=True, restore_position=0):
         if not (0 <= index < len(self.queue)):
             return
 
@@ -263,10 +264,10 @@ class PlayerWidget(QWidget):
             if len(self.queue) > 1 else "Playing from your local library"
         )
 
+        self._start_playback_after_load = bool(start_playback)
         self.player.setSource(QUrl.fromLocalFile(self.current_file))
         self.mediaChanged.emit(self.current_file, self.current_title, self.is_video)
-        self._auto_play_after_load = auto_play
-        self.player.play() if auto_play else self.player.pause()
+        self.player.play() if start_playback else self.player.pause()
         self.timer.start()
         self._sync_queue_buttons()
         self._save_state()
@@ -280,11 +281,11 @@ class PlayerWidget(QWidget):
             self._save_state()
             return
         if self.current_index > 0:
-            self._play_index(self.current_index - 1, auto_play=True)
+            self._play_index(self.current_index - 1, start_playback=True)
 
     def next_track(self):
         if self.current_index + 1 < len(self.queue):
-            self._play_index(self.current_index + 1, auto_play=True)
+            self._play_index(self.current_index + 1, start_playback=True)
 
     def _sync_queue_buttons(self):
         has_previous = self.current_index > 0
@@ -298,7 +299,7 @@ class PlayerWidget(QWidget):
     def toggle_play(self):
         if not self.current_file:
             if self.queue:
-                self._play_index(max(self.current_index, 0), auto_play=True)
+                self._play_index(max(self.current_index, 0), start_playback=True)
             return
 
         state = self.player.playbackState()
@@ -327,21 +328,21 @@ class PlayerWidget(QWidget):
             if self._pending_seek is not None:
                 self.player.setPosition(self._pending_seek)
                 self._pending_seek = None
-            if getattr(self, "_auto_play_after_load", False):
-                self.player.play()
-            else:
-                self.player.pause()
+            if self._start_playback_after_load is not None:
+                should_start = self._start_playback_after_load
+                self._start_playback_after_load = None
+                if should_start:
+                    self.player.play()
+                else:
+                    self.player.pause()
             self._restoring = False
             self._update_position()
             self._save_state()
 
         elif status == QMediaPlayer.MediaStatus.EndOfMedia:
-            if self.current_index + 1 < len(self.queue):
-                self.next_track()
-            else:
-                self.timer.stop()
-                self._sync_play_button(self.player.playbackState())
-                self._save_state()
+            self.timer.stop()
+            self._sync_play_button(self.player.playbackState())
+            self._save_state()
 
     def _on_duration_changed(self, duration):
         self.slider.setMaximum(duration)
@@ -385,10 +386,6 @@ class PlayerWidget(QWidget):
         self.settings.setValue("player/position_ms", int(self.player.position()))
         self.settings.setValue("player/current_index", self.current_index)
         self.settings.setValue("player/queue", json.dumps(self.queue, ensure_ascii=False))
-        self.settings.setValue(
-            "player/was_playing",
-            self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
-        )
         self.settings.sync()
 
     def _restore_state(self):
@@ -426,21 +423,12 @@ class PlayerWidget(QWidget):
             self.current_index = matching_index
 
         position = int(self.settings.value("player/position_ms", 0))
-        was_playing = self.settings.value("player/was_playing", False)
-        if isinstance(was_playing, str):
-            was_playing = was_playing.strip().lower() in {"1", "true", "yes", "on"}
-        else:
-            was_playing = bool(was_playing)
-
         self._play_index(
             self.current_index,
-            auto_play=was_playing,
+            start_playback=False,
             restore_position=position
         )
-        self.subtitle_label.setText(
-            "Restored · playback resumed"
-            if was_playing else "Restored · paused where you left off"
-        )
+        self.subtitle_label.setText("Restored · paused where you left off")
 
     def save_state(self):
         """Called by MainWindow.closeEvent before the application exits."""

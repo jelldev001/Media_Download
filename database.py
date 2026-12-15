@@ -61,7 +61,17 @@ class Database:
     def delete_download(self, download_id):
         conn = sqlite3.connect(self.db_path)
         c = conn.cursor()
+        c.execute("DELETE FROM playlist_items WHERE download_id=?", (download_id,))
         c.execute("DELETE FROM downloads WHERE id=?", (download_id,))
+        conn.commit()
+        conn.close()
+
+    def delete_all_downloads(self):
+        """Clear history records and playlist links without deleting media files."""
+        conn = sqlite3.connect(self.db_path)
+        c = conn.cursor()
+        c.execute("DELETE FROM playlist_items")
+        c.execute("DELETE FROM downloads")
         conn.commit()
         conn.close()
 

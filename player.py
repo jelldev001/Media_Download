@@ -35,6 +35,7 @@ class PlayerWidget(QWidget):
         self._restoring = False
         self._position_dirty = False
         self._slider_is_dragging = False
+        self._start_playback_after_load = None
 
         self._init_ui()
         self._connect_signals()
@@ -263,9 +264,9 @@ class PlayerWidget(QWidget):
             if len(self.queue) > 1 else "Playing from your local library"
         )
 
+        self._start_playback_after_load = bool(start_playback)
         self.player.setSource(QUrl.fromLocalFile(self.current_file))
         self.mediaChanged.emit(self.current_file, self.current_title, self.is_video)
-        self._start_playback_after_load = start_playback
         self.player.play() if start_playback else self.player.pause()
         self.timer.start()
         self._sync_queue_buttons()
@@ -327,10 +328,13 @@ class PlayerWidget(QWidget):
             if self._pending_seek is not None:
                 self.player.setPosition(self._pending_seek)
                 self._pending_seek = None
-            if getattr(self, "_start_playback_after_load", False):
-                self.player.play()
-            else:
-                self.player.pause()
+            if self._start_playback_after_load is not None:
+                should_start = self._start_playback_after_load
+                self._start_playback_after_load = None
+                if should_start:
+                    self.player.play()
+                else:
+                    self.player.pause()
             self._restoring = False
             self._update_position()
             self._save_state()

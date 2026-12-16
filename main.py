@@ -3,8 +3,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QSettings, QStandardPaths
-from PyQt6.QtGui import QIcon
+from PyQt6.QtCore import Qt, QSettings, QStandardPaths, QThreadPool
+from PyQt6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLineEdit, QPushButton, QLabel, QComboBox, QTableWidget,
@@ -17,6 +17,8 @@ from database import Database
 from player import PlayerWidget, VideoPlayerPage
 from search_dialog import SearchDialog
 from media_details_dialog import MediaDetailsDialog
+from playlist_dialog import PlaylistDialog
+from thumbnail_loader import ThumbnailTask
 from app_support import resource_path, configure_media_tools
 from app_version import APP_NAME, APP_VERSION, ORGANIZATION_NAME
 from system_info import collect_system_report
@@ -55,6 +57,10 @@ class MainWindow(QMainWindow):
         self.nav_buttons = {}
         self.nav_button_meta = {}
         self.library_filter_buttons = {}
+        self.playlist_nav_buttons = []
+        self.active_playlist_id = None
+        self._video_fullscreen = False
+        self._was_maximized_before_fullscreen = False
         self._last_content_page = 0
         self._sidebar_compact = None
         self._content_compact = None
@@ -86,7 +92,11 @@ class MainWindow(QMainWindow):
         self.player = PlayerWidget()
         self.video_page = VideoPlayerPage(self.player.player)
         self.video_page.backRequested.connect(self._return_to_previous_page)
+        self.video_page.fullscreenRequested.connect(self._set_video_fullscreen)
         self.player.mediaChanged.connect(self._on_media_changed)
+        self.escape_fullscreen_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        self.escape_fullscreen_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self.escape_fullscreen_shortcut.activated.connect(self._exit_video_fullscreen)
 
         self.pages = QStackedWidget()
         self.pages.setObjectName("pageStack")
@@ -104,15 +114,15 @@ class MainWindow(QMainWindow):
 
         apply_app_theme(self)
         self._navigate(0)
-        # Restore the correct page when the previous session ended on a video.
+        # Restore the integrated media view for either audio or video playback.
         if self.player.current_file:
             self.video_page.set_media(
                 self.player.current_file,
                 self.player.current_title,
                 self.player.is_video,
+                self.player.current_thumbnail,
             )
-            if self.player.is_video:
-                self._navigate(3)
+            self._navigate(3)
 
     def _build_sidebar(self):
         sidebar = QFrame()
@@ -147,7 +157,6 @@ class MainWindow(QMainWindow):
             ("↓", "Downloads", 0),
             ("▱", "My library", 1),
             ("◷", "History", 2),
-            ("▣", "Video Player", 3),
         ]
         for icon, label, index in nav_items:
             button = QPushButton(f"{icon}    {label}")
@@ -158,6 +167,14 @@ class MainWindow(QMainWindow):
             layout.addWidget(button)
             self.nav_buttons[index] = button
             self.nav_button_meta[index] = (icon, label)
+
+        self.playlist_nav_frame = QFrame()
+        self.playlist_nav_frame.setObjectName("playlistNavFrame")
+        self.playlist_nav_layout = QVBoxLayout(self.playlist_nav_frame)
+        self.playlist_nav_layout.setContentsMargins(0, 8, 0, 4)
+        self.playlist_nav_layout.setSpacing(5)
+        layout.addWidget(self.playlist_nav_frame)
+        self._refresh_playlist_sidebar()
 
         layout.addStretch()
 
@@ -223,6 +240,7 @@ class MainWindow(QMainWindow):
             self.sidebar_eyebrow.setVisible(not compact_sidebar)
             self.sidebar_storage_card.setVisible(not compact_sidebar)
             self.sidebar_settings_button.setVisible(not compact_sidebar)
+            self.playlist_nav_frame.setVisible(not compact_sidebar and bool(self.db.get_playlists()))
 
         compact_content = width < 960
         if compact_content != self._content_compact:
@@ -242,7 +260,7 @@ class MainWindow(QMainWindow):
             self.history_table.setColumnHidden(2, width < 960)
 
     def _navigate(self, index):
-        if index != 3:
+        if index in (0, 1, 2):
             self._last_content_page = index
         self.pages.setCurrentIndex(index)
         for item_index, button in self.nav_buttons.items():
@@ -251,12 +269,41 @@ class MainWindow(QMainWindow):
     def _return_to_previous_page(self):
         self._navigate(self._last_content_page)
 
-    def _on_media_changed(self, path, title, is_video):
-        self.video_page.set_media(path, title, is_video)
-        if is_video:
+    def _set_video_fullscreen(self, enabled):
+        enabled = bool(enabled and self.video_page.current_is_video)
+        if enabled == self._video_fullscreen:
+            return
+
+        if enabled:
+            self._was_maximized_before_fullscreen = self.isMaximized()
+            self.sidebar.hide()
+            self.player.hide()
+            self.video_page.set_fullscreen_mode(True)
+            self._video_fullscreen = True
+            self.showFullScreen()
+            self.video_page.video_widget.setFocus(Qt.FocusReason.OtherFocusReason)
+            return
+
+        self.video_page.set_fullscreen_mode(False)
+        self._video_fullscreen = False
+        self.showNormal()
+        self.sidebar.show()
+        self.player.show()
+        if self._was_maximized_before_fullscreen:
+            self.showMaximized()
+        self.video_page.video_widget.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _exit_video_fullscreen(self):
+        if self._video_fullscreen:
+            self._set_video_fullscreen(False)
+
+    def _on_media_changed(self, path, title, is_video, thumbnail):
+        self.video_page.set_media(path, title, is_video, thumbnail)
+        if path:
             self._navigate(3)
         elif self.pages.currentIndex() == 3:
             self._navigate(self._last_content_page)
+
 
     def _build_download_tab(self):
         page = QWidget()
@@ -667,12 +714,12 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(30, 27, 30, 24)
         layout.setSpacing(15)
 
-        title = QLabel("My library")
-        title.setObjectName("pageTitle")
-        subtitle = QLabel("Your saved media, ready to play offline.")
-        subtitle.setObjectName("pageSubtitle")
-        layout.addWidget(title)
-        layout.addWidget(subtitle)
+        self.library_title_label = QLabel("My library")
+        self.library_title_label.setObjectName("pageTitle")
+        self.library_subtitle_label = QLabel("Your saved media, ready to play offline.")
+        self.library_subtitle_label.setObjectName("pageSubtitle")
+        layout.addWidget(self.library_title_label)
+        layout.addWidget(self.library_subtitle_label)
 
         filter_row = QHBoxLayout()
         for key, label in (("all", "All media"), ("video", "Videos"), ("audio", "Audio")):
@@ -686,22 +733,37 @@ class MainWindow(QMainWindow):
             self.library_filter_buttons[key] = button
         self.library_filter_buttons["all"].setChecked(True)
         filter_row.addStretch()
+
+        self.add_to_playlist_button = QPushButton("＋  Add to playlist")
+        self.add_to_playlist_button.setObjectName("primaryButton")
+        self.add_to_playlist_button.setToolTip("Add the checked media files to an audio or video playlist")
+        self.add_to_playlist_button.clicked.connect(self._add_selected_to_playlist)
+        filter_row.addWidget(self.add_to_playlist_button)
+
+        self.library_back_button = QPushButton("←  All media")
+        self.library_back_button.setObjectName("quietButton")
+        self.library_back_button.clicked.connect(self._show_all_library)
+        self.library_back_button.hide()
+        filter_row.addWidget(self.library_back_button)
         layout.addLayout(filter_row)
 
-        self.library_table = QTableWidget(0, 5)
-        self.library_table.setHorizontalHeaderLabels(["FILE", "TYPE", "FORMAT", "SIZE", ""])
+        self.library_table = QTableWidget(0, 6)
+        self.library_table.setHorizontalHeaderLabels(["", "FILE", "TYPE", "FORMAT", "SIZE", ""])
         header = self.library_table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for column in (1, 2, 3, 4):
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        for column in (2, 3, 4, 5):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
-        self.library_table.setColumnWidth(1, 88)
-        self.library_table.setColumnWidth(2, 88)
-        self.library_table.setColumnWidth(3, 120)
-        self.library_table.setColumnWidth(4, 76)
+        self.library_table.setColumnWidth(0, 44)
+        self.library_table.setColumnWidth(2, 82)
+        self.library_table.setColumnWidth(3, 82)
+        self.library_table.setColumnWidth(4, 112)
+        self.library_table.setColumnWidth(5, 78)
         self._style_table(self.library_table)
         self.library_table.cellDoubleClicked.connect(self._play_library_row)
         layout.addWidget(self.library_table, 1)
         return page
+
 
     def _set_library_filter(self, filter_key):
         self.library_filter = filter_key
@@ -794,7 +856,8 @@ class MainWindow(QMainWindow):
         self.history_table.setRowCount(0)
         self.library_table.setRowCount(0)
 
-        for record in self.db.get_all_downloads():
+        history_records = self.db.get_history_downloads()
+        for record in history_records:
             rid, url, title, fmt, quality, file_path, thumb, duration, status, created = record
 
             row = self.history_table.rowCount()
@@ -806,12 +869,14 @@ class MainWindow(QMainWindow):
             self.history_table.setItem(row, 1, QTableWidgetItem(fmt.upper()))
             self.history_table.setItem(row, 2, QTableWidgetItem(quality.upper()))
             self.history_table.setItem(row, 3, QTableWidgetItem(created[:16].replace("T", " ")))
+
             play_button = QPushButton("▶")
             play_button.setObjectName("quietButton")
+            play_button.setToolTip("Play this media")
             play_button.clicked.connect(
                 lambda checked=False, selected_record=record:
                 self._play_record_from_collection(
-                    selected_record, self.db.get_all_downloads()
+                    selected_record, self.db.get_history_downloads()
                 )
             )
             actions_widget = QWidget()
@@ -823,7 +888,7 @@ class MainWindow(QMainWindow):
 
             delete_button = QPushButton("×")
             delete_button.setObjectName("historyDeleteButton")
-            delete_button.setToolTip("Delete this item and its downloaded file from the device")
+            delete_button.setToolTip("Remove this entry from Download History; keep the file in My Library")
             delete_button.setFixedSize(34, 34)
             delete_button.setStyleSheet(
                 "QPushButton#historyDeleteButton { background:#3a2524; color:#f29a91; "
@@ -838,33 +903,217 @@ class MainWindow(QMainWindow):
             actions_layout.addStretch()
             self.history_table.setCellWidget(row, 4, actions_widget)
 
-            if status == "completed" and file_path and os.path.isfile(file_path):
-                library_row = self.library_table.rowCount()
-                self.library_table.insertRow(library_row)
-                self.library_table.setRowHeight(library_row, 64)
-                library_item = QTableWidgetItem(title)
-                library_item.setData(Qt.ItemDataRole.UserRole, record)
-                self.library_table.setItem(library_row, 0, library_item)
-                media_type = self._media_type(file_path, fmt)
-                self.library_table.setItem(library_row, 1, QTableWidgetItem(media_type))
-                self.library_table.setItem(library_row, 2, QTableWidgetItem(fmt.upper()))
-                try:
-                    size = os.path.getsize(file_path)
-                except OSError:
-                    size = 0
-                self.library_table.setItem(library_row, 3, QTableWidgetItem(self._human_size(size)))
-                play = QPushButton("▶")
-                play.setObjectName("quietButton")
-                play.setToolTip("Play this media")
-                play.clicked.connect(
-                    lambda checked=False, selected_record=record:
-                    self._play_record_from_collection(selected_record, self.db.get_all_downloads())
-                )
-                self.library_table.setCellWidget(library_row, 4, play)
+        if self.active_playlist_id is not None:
+            library_records = self.db.get_playlist_items(self.active_playlist_id)
+        else:
+            library_records = self.db.get_library_downloads()
+
+        playable_library_records = [
+            record for record in library_records
+            if len(record) >= 10
+            and record[8] == "completed"
+            and record[5]
+            and os.path.isfile(record[5])
+        ]
+        for record in playable_library_records:
+            rid, url, title, fmt, quality, file_path, thumb, duration, status, created = record
+            library_row = self.library_table.rowCount()
+            self.library_table.insertRow(library_row)
+            self.library_table.setRowHeight(library_row, 64)
+
+            check_item = QTableWidgetItem("")
+            check_item.setFlags(
+                Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable
+            )
+            check_item.setCheckState(Qt.CheckState.Unchecked)
+            self.library_table.setItem(library_row, 0, check_item)
+
+            library_item = QTableWidgetItem(title)
+            library_item.setData(Qt.ItemDataRole.UserRole, record)
+            self.library_table.setItem(library_row, 1, library_item)
+            media_type = self._media_type(file_path, fmt)
+            self.library_table.setItem(library_row, 2, QTableWidgetItem(media_type.title()))
+            self.library_table.setItem(library_row, 3, QTableWidgetItem(fmt.upper()))
+            try:
+                size = os.path.getsize(file_path)
+            except OSError:
+                size = 0
+            self.library_table.setItem(
+                library_row, 4, QTableWidgetItem(self._human_size(size))
+            )
+
+            play = QPushButton("▶")
+            play.setObjectName("quietButton")
+            play.setToolTip("Play this media")
+            play.clicked.connect(
+                lambda checked=False, selected_record=record, queue=playable_library_records:
+                self._play_record_from_collection(selected_record, queue)
+            )
+            self.library_table.setCellWidget(library_row, 5, play)
 
         self._apply_library_filter()
         if hasattr(self, "history_delete_all_button"):
             self.history_delete_all_button.setEnabled(self.history_table.rowCount() > 0)
+        self._refresh_playlist_sidebar()
+
+    def _selected_library_records(self):
+        selected = []
+        for row in range(self.library_table.rowCount()):
+            check_item = self.library_table.item(row, 0)
+            media_item = self.library_table.item(row, 1)
+            if (
+                check_item
+                and check_item.checkState() == Qt.CheckState.Checked
+                and media_item
+            ):
+                record = media_item.data(Qt.ItemDataRole.UserRole)
+                if record:
+                    selected.append(record)
+        return selected
+
+    def _add_selected_to_playlist(self):
+        selected = self._selected_library_records()
+        if not selected:
+            QMessageBox.information(
+                self, "Select media first",
+                "Tick one or more files in My Library before adding them to a playlist.",
+            )
+            return
+
+        media_types = {
+            self._media_type(record[5], record[3]).lower()
+            for record in selected
+        }
+        if len(media_types) != 1:
+            QMessageBox.warning(
+                self,
+                "Keep playlists separate",
+                "A playlist can contain audio or video, not both. Select only MP3/audio "
+                "files or only MP4/video files, then try again.",
+            )
+            return
+
+        media_type = next(iter(media_types))
+        playlists = self.db.get_playlists(media_type)
+        dialog = PlaylistDialog(media_type, len(selected), playlists, self)
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            return
+
+        if dialog.action == "create":
+            playlist_id = self.db.create_playlist(dialog.playlist_name, media_type)
+            if playlist_id is None:
+                QMessageBox.warning(
+                    self,
+                    "Playlist name already exists",
+                    "Choose a different name for this playlist.",
+                )
+                return
+        else:
+            playlist_id = dialog.playlist_id
+
+        added = sum(
+            1 for record in selected
+            if self.db.add_to_playlist(playlist_id, record[0])
+        )
+        if added:
+            QMessageBox.information(
+                self,
+                "Playlist updated",
+                f"Added {added} item(s) to your {media_type} playlist.",
+            )
+        else:
+            QMessageBox.information(
+                self,
+                "Nothing new to add",
+                "These files are already in that playlist.",
+            )
+        self._refresh_playlist_sidebar()
+        if self.active_playlist_id is not None:
+            self._load_history()
+
+    def _refresh_playlist_sidebar(self):
+        if not hasattr(self, "playlist_nav_layout"):
+            return
+        while self.playlist_nav_layout.count():
+            item = self.playlist_nav_layout.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+
+        self.playlist_nav_buttons = []
+        all_playlists = self.db.get_playlists()
+        groups = (
+            ("audio", "AUDIO PLAYLISTS", "♫"),
+            ("video", "VIDEO PLAYLISTS", "▣"),
+        )
+        for media_type, heading, icon in groups:
+            playlists = [item for item in all_playlists if item[3] == media_type]
+            if not playlists:
+                continue
+            section_label = QLabel(heading)
+            section_label.setObjectName("playlistSectionLabel")
+            self.playlist_nav_layout.addWidget(section_label)
+            for playlist_id, name, _created, _kind in playlists:
+                button = QPushButton(f"{icon}  {name}")
+                button.setObjectName("playlistNavButton")
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                button.setToolTip(f"Open {name}")
+                button.clicked.connect(
+                    lambda checked=False, selected_id=playlist_id:
+                    self._open_playlist(selected_id)
+                )
+                self.playlist_nav_layout.addWidget(button)
+                self.playlist_nav_buttons.append(button)
+
+        has_playlists = bool(all_playlists)
+        self.playlist_nav_frame.setVisible(
+            has_playlists and not bool(self._sidebar_compact)
+        )
+
+    def _open_playlist(self, playlist_id):
+        playlist = self.db.get_playlist(playlist_id)
+        if not playlist:
+            self._refresh_playlist_sidebar()
+            return
+        self.active_playlist_id = playlist_id
+        self.library_title_label.setText(playlist[1])
+        count = len(self.db.get_playlist_items(playlist_id))
+        kind = "Audio" if playlist[3] == "audio" else "Video"
+        self.library_subtitle_label.setText(
+            f"{kind} playlist · {count} saved item(s)"
+        )
+        self.library_back_button.show()
+        self.library_filter = "all"
+        self._set_library_filter("all")
+        self._navigate(1)
+        self._load_history()
+
+    def _show_all_library(self):
+        self.active_playlist_id = None
+        self.library_title_label.setText("My library")
+        self.library_subtitle_label.setText("Your saved media, ready to play offline.")
+        self.library_back_button.hide()
+        self.library_filter = "all"
+        self._set_library_filter("all")
+        self._load_history()
+
+    def _play_from_history(self, row, column):
+        item = self.history_table.item(row, 0)
+        if item:
+            record = item.data(Qt.ItemDataRole.UserRole)
+            self._play_record_from_collection(record, self.db.get_history_downloads())
+
+    def _play_library_row(self, row, column):
+        item = self.library_table.item(row, 1)
+        if item:
+            record = item.data(Qt.ItemDataRole.UserRole)
+            collection = (
+                self.db.get_playlist_items(self.active_playlist_id)
+                if self.active_playlist_id is not None
+                else self.db.get_library_downloads()
+            )
+            self._play_record_from_collection(record, collection)
+
 
     def _play_record_from_collection(self, selected_record, records):
         """Play a selected item and keep the remaining collection as the player queue."""
@@ -889,13 +1138,14 @@ class MainWindow(QMainWindow):
         item = self.history_table.item(row, 0)
         if item:
             record = item.data(Qt.ItemDataRole.UserRole)
-            self._play_record_from_collection(record, self.db.get_all_downloads())
+            self._play_record_from_collection(record, self.db.get_history_downloads())
 
     def _play_library_row(self, row, column):
         item = self.library_table.item(row, 0)
         if item:
             record = item.data(Qt.ItemDataRole.UserRole)
-            self._play_record_from_collection(record, self.db.get_all_downloads())
+            collection = (self.db.get_playlist_items(self.active_playlist_id) if self.active_playlist_id is not None else self.db.get_library_downloads())
+            self._play_record_from_collection(record, collection)
 
     @staticmethod
     def _media_path_key(file_path):
@@ -1028,82 +1278,48 @@ class MainWindow(QMainWindow):
             )
 
     def _delete_history_item(self, download_id):
-        records = self.db.get_all_downloads()
-        record = next((item for item in records if item[0] == download_id), None)
-        file_name = Path(str(record[5])).name if record and record[5] else ""
+        record = next(
+            (
+                item for item in self.db.get_history_downloads()
+                if item[0] == download_id
+            ),
+            None,
+        )
+        if record is None:
+            return
 
-        message = (
-            "Remove this item from History and My library and permanently delete "
-            "its downloaded file from this device?"
-        )
-        if file_name:
-            message += f"\n\nFile: {file_name}"
-        message += (
-            "\n\nThis cannot be undone. If another History entry references the "
-            "same file, Velo will keep the file until that entry is deleted."
-        )
         answer = QMessageBox.question(
             self,
-            "Delete item and downloaded file?",
-            message,
+            "Remove from Download History?",
+            "This removes the entry from History only. The downloaded file will stay "
+            "in My Library, remain available in playlists, and stay on this device.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
 
-        failures = []
-        if record is not None:
-            self.player.remove_download(download_id, record[5])
-            media_key = self._media_path_key(record[5])
-            shared_by_another_record = bool(media_key) and any(
-                item[0] != download_id and self._media_path_key(item[5]) == media_key
-                for item in records
-            )
-            if media_key and not shared_by_another_record:
-                error = self._delete_media_file(record[5])
-                if error:
-                    failures.append((file_name or str(record[5]), error))
-
-        self.db.delete_download(download_id)
+        self.db.hide_download_from_history(download_id)
         self._load_history()
-        self._update_storage_card()
-        self._show_media_delete_warnings(failures)
 
     def _delete_all_history(self):
-        records = self.db.get_all_downloads()
+        records = self.db.get_history_downloads()
         if not records:
             return
         answer = QMessageBox.question(
             self,
-            "Delete all history and downloaded files?",
-            "Remove every item from History and My library and permanently delete "
-            "each downloaded file linked to those entries?\n\n"
-            "Other files in the folder that are not tracked by Velo will not be touched. "
-            "This action cannot be undone.",
+            "Clear Download History?",
+            "Remove all visible entries from History? Your downloaded files, My Library, "
+            "playlists, and saved playback queues will stay untouched.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
 
-        self.player.clear_media()
-        failures = []
-        deleted_paths = set()
-        for record in records:
-            file_path = record[5]
-            media_key = self._media_path_key(file_path)
-            if not media_key or media_key in deleted_paths:
-                continue
-            deleted_paths.add(media_key)
-            error = self._delete_media_file(file_path)
-            if error:
-                failures.append((Path(str(file_path)).name or str(file_path), error))
-
-        self.db.delete_all_downloads()
+        self.db.hide_all_history()
         self._load_history()
-        self._update_storage_card()
-        self._show_media_delete_warnings(failures)
+
 
     # ------------------------------------------------------------------
     # Utilities

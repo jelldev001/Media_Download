@@ -118,10 +118,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          uv run --locked python -m compileall -q \
-            app_support.py app_version.py database.py downloader.py main.py \
-            media_details_dialog.py player.py search_dialog.py system_info.py \
-            theme.py thumbnail_loader.py scripts
+          uv run --locked python -m compileall -q app_support.py app_version.py database.py downloader.py main.py media_details_dialog.py player.py search_dialog.py system_info.py theme.py thumbnail_loader.py scripts
           uv run --locked python scripts/smoke_test.py
 
       - name: Build application bundle

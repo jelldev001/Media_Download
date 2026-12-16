@@ -41,7 +41,7 @@ def verify_history_deletion():
     """Exercise single and bulk history deletion without touching media files."""
     with tempfile.TemporaryDirectory() as temp_dir:
         database = Database(str(Path(temp_dir) / "history.db"))
-        playlist_id = database.create_playlist("Smoke test")
+        playlist_id = database.create_playlist("Smoke test", "video")
 
         def playlist_link_count():
             connection = sqlite3.connect(database.db_path)

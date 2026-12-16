@@ -284,7 +284,9 @@ def main():
     assert window.history_table.columnCount() == 5, "History table has an unexpected action-column layout"
     verify_player_cleanup(window)
     verify_media_file_deletion(window)
-    assert not QIcon(str(resource_path("assets/velo.png"))).isNull(), "Raster icon did not load"
+    assert not QIcon(str(resource_path("assets/velo-logo.svg"))).isNull(), (
+        "Source vector app logo did not load"
+    )
     assert not window.windowIcon().isNull(), "Vector app logo did not load"
     assert not hasattr(window, "sidebar_system_button"), "Removed System Check control is still present"
     report = collect_system_report(window.output_dir)

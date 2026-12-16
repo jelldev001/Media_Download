@@ -38,7 +38,10 @@ class MainWindow(QMainWindow):
         self.app_data_dir.mkdir(parents=True, exist_ok=True)
         database_path = self.app_data_dir / "history.db"
         legacy_database = Path(__file__).resolve().parent / "history.db"
-        if legacy_database.is_file() and not database_path.exists():
+        # Container development/test sessions must not import a developer's legacy
+        # database from the bind-mounted source tree into their isolated data volume.
+        allow_legacy_migration = os.environ.get("VELO_DISABLE_LEGACY_DB_MIGRATION") != "1"
+        if allow_legacy_migration and legacy_database.is_file() and not database_path.exists():
             shutil.copy2(legacy_database, database_path)
         self.db = Database(str(database_path))
         self.settings = QSettings("Jelly", "Velo")

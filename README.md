@@ -74,8 +74,8 @@ docker compose run --rm test
 Development, GUI, and test data are kept separate:
 
 - `dev` uses the `velo_dev_home` named volume.
-- `gui` stores its SQLite database, settings, and downloaded media in separate named volumes.
-- `test` uses a temporary home directory and is removed after the test run.
+- `gui` stores its SQLite database, settings, and downloaded media in separate named volumes. Compose disables legacy root `history.db` migration so a developer database in the source folder is never copied into the GUI test profile.
+- `test` uses a temporary home directory and Python bytecode cache under `/tmp`, and is removed after the test run.
 - The repository is bind-mounted for source edits; generated icons/build output remain in the working tree and are covered by `.gitignore`.
 
 `docker compose down` stops and removes containers but preserves named volumes.

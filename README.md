@@ -15,6 +15,32 @@ python main.py
 
 On Windows PowerShell, activate the environment with `.\venv\Scripts\Activate.ps1`.
 
+## Shared development environment (Docker Compose)
+
+Use Docker Compose when contributing to Velo and you do not want to install Python, PyQt6, FFmpeg, or Deno on your host machine. You only need Docker Desktop (macOS/Windows) or Docker Engine with the Compose v2 plugin (Linux).
+
+Build the shared image and run the automated checks:
+
+```bash
+docker compose build
+docker compose run --rm test
+```
+
+Open an interactive development shell:
+
+```bash
+docker compose run --rm dev
+```
+
+Inside that shell, the source is available at `/workspace`. For example:
+
+```bash
+python scripts/build_icons.py
+python scripts/smoke_test.py
+```
+
+The Compose setup supports headless development and smoke tests. It does **not** forward the desktop window to the host, so use the native setup below (or a packaged installer) to test the actual GUI, audio, video playback, and hardware acceleration. The container is removed after each `docker compose run --rm`; project source changes remain in your working directory.
+
 ## Requirements
 
 - Python 3.13 when running from source.
@@ -54,6 +80,7 @@ Recommended baseline: 2 CPU threads, 4 GB RAM, and 2 GB of free storage. FFmpeg 
 ## Repository layout
 
 - Root Python modules: application window, downloader, player, search, library, database, and UI theme.
+- docker/: Dockerfile used by the shared Compose development and test environment.
 - assets/: source logo plus OS-specific icons generated locally before packaging.
 - docs/: project report and presentation material.
 - scripts/: icon generation, smoke tests, packaging, and safe build cleanup.

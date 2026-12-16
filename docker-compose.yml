@@ -1,0 +1,40 @@
+name: velo
+
+x-velo-container: &velo-container
+  build:
+    context: .
+    dockerfile: docker/Dockerfile.dev
+    args:
+      DENO_VERSION: "2.9.9"
+  working_dir: /workspace
+  init: true
+  environment:
+    QT_QPA_PLATFORM: offscreen
+    PYTHONDONTWRITEBYTECODE: "1"
+    PYTHONUNBUFFERED: "1"
+  volumes:
+    - .:/workspace
+
+services:
+  # Interactive shell with the same Python, Qt, FFmpeg, and Deno versions for everyone.
+  dev:
+    <<: *velo-container
+    command: ["bash"]
+    stdin_open: true
+    tty: true
+
+  # Reproducible compile + application smoke test (no desktop display required).
+  test:
+    <<: *velo-container
+    command:
+      - bash
+      - -lc
+      - >-
+        python -m compileall -q
+        app_support.py app_version.py database.py downloader.py main.py
+        media_details_dialog.py player.py search_dialog.py system_info.py
+        theme.py thumbnail_loader.py
+        &&
+        python scripts/build_icons.py
+        &&
+        python scripts/smoke_test.py

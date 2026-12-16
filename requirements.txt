@@ -7,4 +7,4 @@ PyQt6_sip==13.13.1
 requests==2.34.2
 urllib3==2.8.0
 yt-dlp[default]==2026.12.12
-imageio-ffmpeg>=0.6,<1
+imageio-ffmpeg==0.8.2

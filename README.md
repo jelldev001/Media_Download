@@ -4,50 +4,111 @@ Velo is a desktop media downloader built with Python, PyQt6, and yt-dlp. It supp
 
 > **Beta release:** Velo 0.1.0-beta.2 is a test release. Features are usable, but compatibility and playback behavior should still be tested on each target OS before calling it stable.
 
-## Run from source
+## Team development environment
 
-```bash
-python3 -m venv venv
-source venv/bin/activate
-python -m pip install -r requirements.txt
-python main.py
-```
+Velo uses a shared Docker environment so contributors can use different Python versions on their host machines while developing and testing against the same project runtime.
 
-On Windows PowerShell, activate the environment with `.\venv\Scripts\Activate.ps1`.
+**Team baseline:** Python 3.13.18, Deno 2.9.9, and the exact direct Python package versions in `requirements.txt` and `build-requirements.txt`.
 
-## Shared development environment (Docker Compose)
+Install Docker Desktop (macOS/Windows) or Docker Engine with the Compose v2 plugin (Linux). For the VS Code workflow, also install the **Dev Containers** extension.
 
-Use Docker Compose when contributing to Velo and you do not want to install Python, PyQt6, FFmpeg, or Deno on your host machine. You only need Docker Desktop (macOS/Windows) or Docker Engine with the Compose v2 plugin (Linux).
+### Start development and the GUI
 
-Build the shared image and run the automated checks:
+From the repository root:
 
 ```bash
 docker compose build
-docker compose run --rm test
+docker compose up -d
 ```
 
-Open an interactive development shell:
+This starts:
 
-```bash
-docker compose run --rm dev
+- `dev`: a persistent terminal environment for Python commands and debugging.
+- `gui`: the actual PyQt application running in a virtual Linux desktop.
+
+Open the Velo window in your browser:
+
+```text
+http://localhost:6080/vnc.html?autoconnect=true&resize=scale
 ```
 
-Inside that shell, the source is available at `/workspace`. For example:
+The noVNC port is bound to host localhost only. It is not published to your local network.
+
+### Develop in VS Code
+
+1. Open the repository folder in VS Code.
+2. Install the **Dev Containers** extension if it is not already installed.
+3. Run **Dev Containers: Reopen in Container** from the Command Palette.
+4. VS Code attaches to the `dev` service and uses `/usr/local/bin/python` inside Docker.
+5. The `gui` service is started with the same source folder mounted, so code edits are visible to the running GUI.
+
+The repository is mounted at `/workspace`. Save a source file in VS Code, then restart the GUI to load the new code:
 
 ```bash
-python scripts/build_icons.py
+docker compose restart gui
+```
+
+The GUI service starts Velo automatically. To inspect its logs:
+
+```bash
+docker compose logs -f gui
+```
+
+### Run commands in the development container
+
+```bash
+docker compose exec dev bash
+python --version
+python scripts/verify_environment.py
 python scripts/smoke_test.py
 ```
 
-The Compose setup supports headless development and smoke tests. It does **not** forward the desktop window to the host, so use the native setup below (or a packaged installer) to test the actual GUI, audio, video playback, and hardware acceleration. The container is removed after each `docker compose run --rm`; project source changes remain in your working directory.
+Or run the full headless check in a disposable container:
+
+```bash
+docker compose run --rm test
+```
+
+### Data isolation and cleanup
+
+Development, GUI, and test data are kept separate:
+
+- `dev` uses the `velo_dev_home` named volume.
+- `gui` stores its SQLite database, settings, and downloaded media in separate named volumes.
+- `test` uses a temporary home directory and is removed after the test run.
+- The repository is bind-mounted for source edits; generated icons/build output remain in the working tree and are covered by `.gitignore`.
+
+`docker compose down` stops and removes containers but preserves named volumes.
+
+**Warning:** `docker compose down -v` also deletes the named volumes, including the GUI's test library and downloaded media. Do not use it when you need to keep GUI test data.
+
+### GUI testing limitations
+
+The noVNC desktop is useful for inspecting layouts, clicking controls, and reproducing UI issues. It runs in a Linux virtual display. Browser noVNC does not forward the Mac's audio output or provide the host's hardware video acceleration.
+
+Before release, test audio playback, video playback, codec behavior, file dialogs, and native OS integration using the native application on each target OS.
+
+## Run from source on the host
+
+To test the native desktop window directly, use Python 3.13.18 and a virtual environment on the host:
+
+```bash
+python3.13 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python scripts/verify_environment.py
+python main.py
+```
+
+On Windows PowerShell, activate the environment with `.\.venv\Scripts\Activate.ps1`. The host virtual environment is optional when using Docker for development; native testing is still required before release.
 
 ## Requirements
 
-- Python 3.13 when running from source.
+- Python 3.13.18 is the team development and CI baseline.
 - PyQt6 for the desktop interface and media player.
 - yt-dlp with its default EJS components, plus requests for supported media sources and metadata.
 - Deno 2.9.9 is bundled in the installers for YouTube JavaScript challenge support. Local builds need Deno 2.9.9 on PATH or at tools/deno (tools/deno.exe on Windows).
-- imageio-ffmpeg provides the bundled FFmpeg executable; FFprobe is optional.
+- imageio-ffmpeg provides a platform-specific FFmpeg executable; the Docker development image also installs the system FFmpeg executable.
 - One URL is downloaded per action; playlists are not expanded into multiple downloads.
 
 ## Build installers
@@ -57,6 +118,7 @@ Install the build tools and generate the platform icons:
 ```bash
 python -m pip install -r requirements.txt -r build-requirements.txt
 python scripts/build_icons.py
+python scripts/verify_environment.py
 python scripts/smoke_test.py
 python scripts/build_app.py
 ```
@@ -80,28 +142,29 @@ Recommended baseline: 2 CPU threads, 4 GB RAM, and 2 GB of free storage. FFmpeg 
 ## Repository layout
 
 - Root Python modules: application window, downloader, player, search, library, database, and UI theme.
-- docker/: Dockerfile used by the shared Compose development and test environment.
-- assets/: source logo plus OS-specific icons generated locally before packaging.
-- docs/: project report and presentation material.
-- scripts/: icon generation, smoke tests, packaging, and safe build cleanup.
-- installer/windows/: Windows Inno Setup definition.
-- .github/workflows/: native build jobs for macOS Intel/Apple Silicon, Windows x64, and Linux x64.
+- `.devcontainer/`: VS Code Dev Containers configuration.
+- `docker/`: Dockerfile and GUI entrypoint for the shared development environment.
+- `assets/`: source logo plus OS-specific icons generated locally before packaging.
+- `docs/`: project report and presentation material.
+- `scripts/`: environment verification, icon generation, smoke tests, packaging, and safe build cleanup.
+- `installer/windows/`: Windows Inno Setup definition.
+- `.github/workflows/`: native build jobs for macOS Intel/Apple Silicon, Windows x64, and Linux x64, plus Docker environment validation.
 
-Local-only folders are intentionally excluded from Git: venv/ (Python environment), .venv/ (editor-compatible alias), tools/ (local Deno runtime), build/ and dist/ (generated output). The root history.db is a legacy database migration source; the app copies it into the OS application-data directory on first launch when no user database exists. Keep it until that migration has been verified.
+Local-only folders are intentionally excluded from Git: `.venv/`, `venv/`, `tools/`, `build/`, and `dist/`. The root `history.db` is a legacy database migration source; the app copies it into the OS application-data directory on first launch when no user database exists. Keep it until that migration has been verified.
 
 ## Clean generated build files
 
 After copying any installers you want to keep, run:
 
-~~~bash
+```bash
 python scripts/clean_build.py
-~~~
+```
 
-This removes only build/, dist/, and Python cache folders. It does not delete history.db, media downloads, the Python environment, Deno, or the installed application's data.
+This removes only `build/`, `dist/`, and Python cache folders. It does not delete `history.db`, media downloads, the Python environment, Deno, or the installed application's data.
 
 ## Application data
 
-Velo stores its database in the operating system's user application-data directory. Downloads default to `~/Downloads/Velo`. The virtual environment, build output, and local database are not part of the installer.
+Velo stores the database in the operating system's user application-data directory. Downloads default to `~/Downloads/Velo`. The virtual environment, build output, local database, and user downloads are not part of the native installer.
 
 ## macOS and Windows security notices
 

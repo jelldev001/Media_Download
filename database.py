@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -25,6 +26,19 @@ class Database:
         self.db_path = db_path
         self._init_db()
 
+    @contextmanager
+    def _connection(self):
+        """Open one SQLite transaction and always release the file handle."""
+        connection = sqlite3.connect(self.db_path)
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
     @staticmethod
     def media_type_for(format_type="", file_path=""):
         extension = Path(str(file_path or "")).suffix.lower()
@@ -38,7 +52,7 @@ class Database:
         return "audio"
 
     def _init_db(self):
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connection() as conn:
             c = conn.cursor()
             c.execute(
                 """CREATE TABLE IF NOT EXISTS downloads (
@@ -147,7 +161,7 @@ class Database:
                 )
 
     def add_download(self, url, title, fmt, quality, file_path, thumbnail, duration, status="completed"):
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
                 """INSERT INTO downloads
@@ -162,7 +176,7 @@ class Database:
             return cursor.lastrowid
 
     def _get_download_rows(self, where="", params=()):
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connection() as conn:
             query = f"SELECT {DOWNLOAD_COLUMNS} FROM downloads"
             if where:
                 query += f" WHERE {where}"
@@ -183,7 +197,7 @@ class Database:
 
     def hide_download_from_history(self, download_id):
         """Hide a history row without deleting its media or playlist relationships."""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connection() as conn:
             cursor = conn.execute(
                 "UPDATE downloads SET history_hidden=1 WHERE id=?",
                 (download_id,),
@@ -192,12 +206,12 @@ class Database:
 
     def hide_all_history(self):
         """Clear the visible history while retaining local library media and playlists."""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connection() as conn:
             cursor = conn.execute("UPDATE downloads SET history_hidden=1")
             return cursor.rowcount
 
     def update_thumbnail(self, download_id, thumbnail):
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connection() as conn:
             conn.execute(
                 "UPDATE downloads SET thumbnail=? WHERE id=?",
                 (thumbnail, download_id),
@@ -205,13 +219,13 @@ class Database:
 
     def delete_download(self, download_id):
         """Permanently remove a library record and its playlist links."""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connection() as conn:
             conn.execute("DELETE FROM playlist_items WHERE download_id=?", (download_id,))
             conn.execute("DELETE FROM downloads WHERE id=?", (download_id,))
 
     def delete_all_downloads(self):
         """Permanently remove all library records and their playlist links."""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connection() as conn:
             conn.execute("DELETE FROM playlist_items")
             conn.execute("DELETE FROM downloads")
 
@@ -222,7 +236,7 @@ class Database:
         media_type = str(media_type or "").strip().lower()
         if not name or media_type not in {"audio", "video"}:
             return None
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connection() as conn:
             try:
                 cursor = conn.execute(
                     "INSERT INTO playlists (name, created_at, media_type) VALUES (?, ?, ?)",
@@ -233,7 +247,7 @@ class Database:
                 return None
 
     def get_playlists(self, media_type=None):
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connection() as conn:
             if media_type in {"audio", "video"}:
                 return conn.execute(
                     """SELECT id, name, created_at, media_type
@@ -247,7 +261,7 @@ class Database:
             ).fetchall()
 
     def get_playlist(self, playlist_id):
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connection() as conn:
             return conn.execute(
                 "SELECT id, name, created_at, media_type FROM playlists WHERE id=?",
                 (playlist_id,),
@@ -255,7 +269,7 @@ class Database:
 
     def add_to_playlist(self, playlist_id, download_id):
         """Add one record only when its audio/video type matches the playlist."""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connection() as conn:
             cursor = conn.cursor()
             playlist = cursor.execute(
                 "SELECT media_type FROM playlists WHERE id=?",
@@ -288,7 +302,7 @@ class Database:
             return True
 
     def get_playlist_items(self, playlist_id):
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connection() as conn:
             return conn.execute(
                 f"""SELECT {', '.join('d.' + col.strip() for col in DOWNLOAD_COLUMNS.split(','))}
                     FROM downloads d
@@ -299,6 +313,6 @@ class Database:
             ).fetchall()
 
     def delete_playlist(self, playlist_id):
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connection() as conn:
             conn.execute("DELETE FROM playlist_items WHERE playlist_id=?", (playlist_id,))
             conn.execute("DELETE FROM playlists WHERE id=?", (playlist_id,))

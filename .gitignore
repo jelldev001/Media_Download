@@ -6,7 +6,6 @@ __pycache__/
 *.py[cod]
 venv/
 .venv/
-.venv
 
 # Local application data and SQLite sidecars
 history.db
@@ -19,7 +18,7 @@ dist/
 *.spec
 package/
 
-# Local Deno runtime cache (downloaded separately by CI)
+# Local Deno runtime downloaded separately from Python dependencies
 /tools/
 
 # Icons generated for the active build OS

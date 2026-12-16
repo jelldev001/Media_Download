@@ -1,129 +1,128 @@
 # Velo — Media Downloader
 
-Velo is a desktop media downloader built with Python, PyQt6, and yt-dlp. It supports media search, downloads, a local library, and audio/video playback.
+Velo is a cross-platform desktop media downloader built with Python, PyQt6, and yt-dlp. It supports media search, downloads, a local library, and audio/video playback.
 
 > **Beta release:** Velo 0.1.0-beta.2 is a test release. Features are usable, but compatibility and playback behavior should still be tested on each target OS before calling it stable.
 
-## Team development environment
+## Development setup (macOS, Windows, Linux)
 
-Velo uses a shared Docker environment so contributors can use different Python versions on their host machines while developing and testing against the same project runtime.
+The team uses **uv** for Python version management, dependency installation, and lockfile synchronization. Do not create a separate `venv` with `python -m venv`, and do not install project dependencies with `pip`.
 
-**Team baseline:** Docker development and tests use Python 3.13.18 exactly, Deno 2.9.9, and the pinned direct Python packages in `requirements.txt` and `build-requirements.txt`. Native GitHub build runners use the latest available Python 3.13 patch because the hosted runner currently does not provide 3.13.18 on every OS.
+The shared baseline is:
 
-Install Docker Desktop (macOS/Windows) or Docker Engine with the Compose v2 plugin (Linux). For the VS Code workflow, also install the **Dev Containers** extension.
+- Python **3.13.18**, pinned in `.python-version`.
+- uv **0.10.0**, pinned in `pyproject.toml`.
+- Python package versions, including transitive dependencies, pinned in the committed `uv.lock`.
+- Deno **2.9.9** for yt-dlp JavaScript challenge support.
 
-### Start development and the GUI
+### 1. Install uv
 
-From the repository root:
-
-```bash
-docker compose build
-docker compose up -d
-```
-
-This starts:
-
-- `dev`: a persistent terminal environment for Python commands and debugging.
-- `gui`: the actual PyQt application running in a virtual Linux desktop.
-
-Open the Velo window in your browser:
-
-```text
-http://localhost:6080/vnc.html?autoconnect=true&resize=scale
-```
-
-The noVNC port is bound to host localhost only. It is not published to your local network.
-
-### Develop in VS Code
-
-1. Open the repository folder in VS Code.
-2. Install the **Dev Containers** extension if it is not already installed.
-3. Run **Dev Containers: Reopen in Container** from the Command Palette.
-4. VS Code attaches to the `dev` service and uses `/usr/local/bin/python` inside Docker.
-5. The `gui` service is started with the same source folder mounted, so code edits are visible to the running GUI.
-
-The repository is mounted at `/workspace`. Save a source file in VS Code, then restart the GUI to load the new code:
+**macOS / Linux** (Terminal):
 
 ```bash
-docker compose restart gui
+curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-The GUI service starts Velo automatically. To inspect its logs:
+**Windows** (PowerShell):
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+Close and reopen the terminal, then verify:
 
 ```bash
-docker compose logs -f gui
+uv --version
 ```
 
-### Run commands in the development container
+### 2. Get the project and install the shared environment
+
+Clone the repository, move into its root folder, then run the same commands on every operating system:
 
 ```bash
-docker compose exec dev bash
-python --version
-python scripts/verify_environment.py
-python scripts/smoke_test.py
+git clone https://github.com/jelldev001/Media_Download.git
+cd Media_Download
+
+uv python install
+uv sync --locked --all-groups
 ```
 
-Or run the full headless check in a disposable container:
+uv reads Python **3.13.18** from `.python-version`, downloads that interpreter if it is missing, creates the local `.venv`, and installs the exact dependency versions from `uv.lock`.
+
+You do not need to uninstall another Python version from your computer. For example, a machine that already has Python 3.15 can keep it; commands run through `uv` use this project's pinned Python 3.13.18.
+
+### 3. Install Deno 2.9.9
+
+Deno is a separate JavaScript runtime, not a Python package. Install Deno **2.9.9** and make sure `deno --version` reports that version, or place the executable in the repository's `tools` folder:
+
+- macOS / Linux: `tools/deno`
+- Windows: `tools/deno.exe`
+
+The installer CI downloads the matching Deno binary for each target OS and CPU architecture automatically.
+
+### 4. Verify and run the app
 
 ```bash
-docker compose run --rm test
+uv run --locked python scripts/verify_environment.py
+uv run --locked python scripts/smoke_test.py
+uv run --locked python main.py
 ```
 
-### Data isolation and cleanup
+Use `uv run` for Python commands instead of activating `.venv`. The commands above are the same on macOS, Windows PowerShell, and Linux.
 
-Development, GUI, and test data are kept separate:
+### VS Code
 
-- `dev` uses the `velo_dev_home` named volume.
-- `gui` stores its SQLite database, settings, and downloaded media in separate named volumes. Compose disables legacy root `history.db` migration so a developer database in the source folder is never copied into the GUI test profile.
-- `test` uses a temporary home directory and Python bytecode cache under `/home/velo/.cache/pycache`, and is removed after the test run.
-- The repository is bind-mounted for source edits; generated icons/build output remain in the working tree and are covered by `.gitignore`.
+Open the repository folder normally in VS Code (do not use Dev Containers). The Python extension can use the project interpreter:
 
-`docker compose down` stops and removes containers but preserves named volumes.
+- macOS / Linux: `.venv/bin/python`
+- Windows: `.venv\\Scripts\\python.exe`
 
-**Warning:** `docker compose down -v` also deletes the named volumes, including the GUI's test library and downloaded media. Do not use it when you need to keep GUI test data.
+You can also run and debug project commands from the integrated terminal with `uv run`.
 
-### GUI testing limitations
+## Dependency management
 
-The noVNC desktop is useful for inspecting layouts, clicking controls, and reproducing UI issues. It runs in a Linux virtual display. Browser noVNC does not forward the Mac's audio output or provide the host's hardware video acceleration.
+`pyproject.toml` is the single source of truth for direct dependencies and build tools. `uv.lock` records the resolved versions and must be committed to Git.
 
-Before release, test audio playback, video playback, codec behavior, file dialogs, and native OS integration using the native application on each target OS.
-
-## Run from source on the host
-
-To test the native desktop window directly, use Python 3.13.18 and a virtual environment on the host:
+Add a runtime dependency:
 
 ```bash
-python3.13 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python scripts/verify_environment.py
-python main.py
+uv add package-name
 ```
 
-On Windows PowerShell, activate the environment with `.\.venv\Scripts\Activate.ps1`. The host virtual environment is optional when using Docker for development; native testing is still required before release. The environment verifier requires exactly 3.13.18 by default. CI sets `VELO_REQUIRE_EXACT_PYTHON=0` for native builds and still enforces Python 3.13.
+Add a build-only dependency:
 
-## Requirements
+```bash
+uv add --group build package-name
+```
 
-- Python 3.13.18 is the team development and CI baseline.
-- PyQt6 for the desktop interface and media player.
-- yt-dlp with its default EJS components, plus requests for supported media sources and metadata.
-- Deno 2.9.9 is bundled in the installers for YouTube JavaScript challenge support. Local builds need Deno 2.9.9 on PATH or at tools/deno (tools/deno.exe on Windows).
-- imageio-ffmpeg provides a platform-specific FFmpeg executable; the Docker development image also installs the system FFmpeg executable.
-- One URL is downloaded per action; playlists are not expanded into multiple downloads.
+After changing project dependencies, review the generated lockfile and commit both files:
+
+```bash
+uv lock
+uv sync --locked --all-groups
+uv lock --check
+```
+
+To update dependencies intentionally:
+
+```bash
+uv lock --upgrade
+uv sync --locked --all-groups
+```
+
+Do not edit `uv.lock` by hand. CI checks that the lockfile matches `pyproject.toml`.
 
 ## Build installers
 
-Install the build tools and generate the platform icons:
+Build on the target operating system. PyInstaller does not cross-compile applications.
 
 ```bash
-python -m pip install -r requirements.txt -r build-requirements.txt
-python scripts/build_icons.py
-python scripts/verify_environment.py
-python scripts/smoke_test.py
-python scripts/build_app.py
+uv sync --locked --all-groups
+uv run --locked python scripts/verify_environment.py
+uv run --locked python scripts/build_icons.py
+uv run --locked python scripts/smoke_test.py
+uv run --locked python scripts/build_app.py
 ```
-
-Build on the target OS. PyInstaller does not cross-compile applications.
 
 | OS | Installer / package | CPU architecture |
 |---|---|---|
@@ -131,24 +130,22 @@ Build on the target OS. PyInstaller does not cross-compile applications.
 | Windows | Setup EXE | x64 |
 | Linux | DEB and portable TAR.GZ | x64; DEB targets Debian/Ubuntu |
 
-GitHub Actions builds these packages on native OS runners and stores CI artifacts for 30 days. Push a version tag such as v0.1.0-beta.2 to publish all platform installers as GitHub Release assets. Run the **Build Velo installers** workflow from the Actions tab to build a branch manually.
+GitHub Actions builds these packages on native OS runners and stores CI artifacts for 30 days. Push a version tag such as `v0.1.0-beta.2` to publish all platform installers as GitHub Release assets. Run the **Build Velo installers** workflow from the Actions tab to build a branch manually.
 
 ## Hardware and runtime requirements
 
 Velo no longer includes a separate System Check screen in the sidebar. The installer workflow verifies that the packaged FFmpeg executable is available; media playback and conversion still depend on supported platform codecs.
 
-Recommended baseline: 2 CPU threads, 4 GB RAM, and 2 GB of free storage. FFmpeg is needed for merging separate audio/video streams and MP3 conversion. All installers bundle platform-specific FFmpeg and Deno binaries. yt-dlp EJS components are installed with yt-dlp's default extras. FFprobe is optional because the current app does not call it directly.
+Recommended baseline: 2 CPU threads, 4 GB RAM, and 2 GB of free storage. `imageio-ffmpeg` provides the FFmpeg executable used by the application. FFprobe is optional because the current app does not call it directly.
 
 ## Repository layout
 
 - Root Python modules: application window, downloader, player, search, library, database, and UI theme.
-- `.devcontainer/`: VS Code Dev Containers configuration.
-- `docker/`: Dockerfile and GUI entrypoint for the shared development environment.
 - `assets/`: source logo plus OS-specific icons generated locally before packaging.
 - `docs/`: project report and presentation material.
 - `scripts/`: environment verification, icon generation, smoke tests, packaging, and safe build cleanup.
 - `installer/windows/`: Windows Inno Setup definition.
-- `.github/workflows/`: native build jobs for macOS Intel/Apple Silicon, Windows x64, and Linux x64, plus Docker environment validation.
+- `.github/workflows/`: native build jobs for macOS Intel/Apple Silicon, Windows x64, and Linux x64.
 
 Local-only folders are intentionally excluded from Git: `.venv/`, `venv/`, `tools/`, `build/`, and `dist/`. The root `history.db` is a legacy database migration source; the app copies it into the OS application-data directory on first launch when no user database exists. Keep it until that migration has been verified.
 
@@ -157,7 +154,7 @@ Local-only folders are intentionally excluded from Git: `.venv/`, `venv/`, `tool
 After copying any installers you want to keep, run:
 
 ```bash
-python scripts/clean_build.py
+uv run --locked python scripts/clean_build.py
 ```
 
 This removes only `build/`, `dist/`, and Python cache folders. It does not delete `history.db`, media downloads, the Python environment, Deno, or the installed application's data.

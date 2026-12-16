@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.metadata
+import os
 import subprocess
 import sys
 
@@ -9,6 +10,7 @@ from app_support import find_js_runtime, get_ffmpeg_location
 
 
 EXPECTED_PYTHON = (3, 13, 18)
+EXPECTED_PYTHON_MINOR = EXPECTED_PYTHON[:2]
 EXPECTED_PACKAGES = {
     "certifi": "2026.11.20",
     "charset-normalizer": "3.5.3",
@@ -30,9 +32,17 @@ def main() -> int:
     errors: list[str] = []
 
     actual_python = sys.version_info[:3]
-    if actual_python != EXPECTED_PYTHON:
+    require_exact_python = os.environ.get("VELO_REQUIRE_EXACT_PYTHON", "1").lower() not in {
+        "0", "false", "no"
+    }
+    if actual_python[:2] != EXPECTED_PYTHON_MINOR:
         errors.append(
-            f"Python must be {'.'.join(map(str, EXPECTED_PYTHON))}; "
+            f"Python must be {'.'.join(map(str, EXPECTED_PYTHON_MINOR))}.x; "
+            f"found {'.'.join(map(str, actual_python))}"
+        )
+    elif require_exact_python and actual_python != EXPECTED_PYTHON:
+        errors.append(
+            f"Development Python must be {'.'.join(map(str, EXPECTED_PYTHON))}; "
             f"found {'.'.join(map(str, actual_python))}"
         )
 
@@ -83,6 +93,8 @@ def main() -> int:
 
     print("Velo environment check PASSED")
     print(f"Python: {'.'.join(map(str, actual_python))}")
+    if not require_exact_python and actual_python != EXPECTED_PYTHON:
+        print("Note: native CI uses the latest available Python 3.13 patch on this runner.")
     print(f"Deno: {EXPECTED_DENO}")
     for package, version in EXPECTED_PACKAGES.items():
         print(f"{package}: {version}")

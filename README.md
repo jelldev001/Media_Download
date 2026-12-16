@@ -8,7 +8,7 @@ Velo is a desktop media downloader built with Python, PyQt6, and yt-dlp. It supp
 
 Velo uses a shared Docker environment so contributors can use different Python versions on their host machines while developing and testing against the same project runtime.
 
-**Team baseline:** Python 3.13.18, Deno 2.9.9, and the exact direct Python package versions in `requirements.txt` and `build-requirements.txt`.
+**Team baseline:** Docker development and tests use Python 3.13.18 exactly, Deno 2.9.9, and the pinned direct Python packages in `requirements.txt` and `build-requirements.txt`. Native GitHub build runners use the latest available Python 3.13 patch because the hosted runner currently does not provide 3.13.18 on every OS.
 
 Install Docker Desktop (macOS/Windows) or Docker Engine with the Compose v2 plugin (Linux). For the VS Code workflow, also install the **Dev Containers** extension.
 
@@ -100,7 +100,7 @@ python scripts/verify_environment.py
 python main.py
 ```
 
-On Windows PowerShell, activate the environment with `.\.venv\Scripts\Activate.ps1`. The host virtual environment is optional when using Docker for development; native testing is still required before release.
+On Windows PowerShell, activate the environment with `.\.venv\Scripts\Activate.ps1`. The host virtual environment is optional when using Docker for development; native testing is still required before release. The environment verifier requires exactly 3.13.18 by default. CI sets `VELO_REQUIRE_EXACT_PYTHON=0` for native builds and still enforces Python 3.13.
 
 ## Requirements
 

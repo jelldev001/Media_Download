@@ -97,7 +97,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.13.18"
+          python-version: "3.13"
           cache: pip
           cache-dependency-path: |
             requirements.txt
@@ -144,6 +144,8 @@ jobs:
           & tools/deno.exe --version
 
       - name: Verify shared runtime versions
+        env:
+          VELO_REQUIRE_EXACT_PYTHON: "0"
         run: python scripts/verify_environment.py
 
       - name: Generate application icons

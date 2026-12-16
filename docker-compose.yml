@@ -21,6 +21,7 @@ services:
       QT_QPA_PLATFORM: offscreen
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
+      VELO_REQUIRE_EXACT_PYTHON: "1"
     volumes:
       - .:/workspace
       - velo_dev_home:/home/velo
@@ -37,6 +38,7 @@ services:
       QT_X11_NO_MITSHM: "1"
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
+      VELO_REQUIRE_EXACT_PYTHON: "1"
     ports:
       - "127.0.0.1:6080:6080"
     shm_size: "512mb"
@@ -63,6 +65,7 @@ services:
       QT_QPA_PLATFORM: offscreen
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
+      VELO_REQUIRE_EXACT_PYTHON: "1"
     command:
       - bash
       - -lc

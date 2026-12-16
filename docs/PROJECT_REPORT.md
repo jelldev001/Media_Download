@@ -84,7 +84,7 @@ Velo — Media Downloader ແມ່ນໂປຣແກຣມ Desktop ທີ່ພ
 
 | ເຕັກໂນໂລຊີ | ໜ້າທີ່ໃນໂຄງງານ |
 |---|---|
-| Python 3.13 | ພາສາຫຼັກໃນການຂຽນໂປຣແກຣມ |
+| Python 3.13.17 | ພາສາຫຼັກໃນການຂຽນໂປຣແກຣມ |
 | PyQt6 | ສ້າງ Desktop UI ແລະ ຈັດການ event |
 | yt-dlp | ຄົ້ນຫາ, ດຶງ metadata ແລະ ດາວໂຫຼດ media |
 | SQLite | ບັນທຶກ download history ແລະ playlists |
@@ -95,25 +95,28 @@ Velo — Media Downloader ແມ່ນໂປຣແກຣມ Desktop ທີ່ພ
 
 ### 4.1 ຄວາມຕ້ອງການເບື້ອງຕົ້ນ
 
-ອີງຕາມ README ແລະ requirements.txt ຂອງ repository:
+ອີງຕາມ pyproject.toml ແລະ uv.lock ຂອງ repository:
 
-- Python 3.13
-- PyQt6
-- yt-dlp
-- requests
+- Python 3.13.17 (ລັອກໄວ້ໃນ .python-version)
+- uv 0.13.16
+- PyQt6, yt-dlp ແລະ requests
+- Deno 2.9.9
+- imageio-ffmpeg ສຳລັບ FFmpeg executable
 
-**ຂໍ້ຄວນຮູ້:** FFmpeg ບໍ່ໄດ້ຖືກລະບຸໃນ requirements.txt. ຄວນຕິດຕັ້ງ FFmpeg ໃນ operating system ແລະ ກວດວ່າເອີ້ນໃຊ້ໄດ້ ກ່ອນທົດສອບ MP3 conversion ຫຼື ການລວມ video/audio streams.
+uv.lock ເກັບລັອກເວີຊັນ packages ທັງໝົດລວມທັງ dependencies ທີ່ຕິດຕັ້ງຕໍ່ເນື່ອງ.
 
 ### 4.2 ວິທີຕິດຕັ້ງ ແລະ ເປີດໂປຣແກຣມ
 
+ຕິດຕັ້ງ uv ແລ້ວໃຊ້ຄຳສັ່ງຊຸດດຽວກັນໃນ macOS, Windows ແລະ Linux:
+
 ~~~bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python main.py
+uv python install
+uv sync --locked --all-groups
+uv run --locked python scripts/verify_environment.py
+uv run --locked python main.py
 ~~~
 
-ຄຳສັ່ງເປີດ virtual environment ຂ້າງເທິງເປັນຕົວຢ່າງສຳລັບ macOS/Linux. ຖ້າໃຊ້ Windows ຕ້ອງໃຊ້ຄຳສັ່ງ activate ຂອງ Windows.
+uv ອ່ານເວີຊັນ Python ຈາກ .python-version, ສ້າງ .venv ແລະຕິດຕັ້ງ packages ຈາກ uv.lock. ບໍ່ຈຳເປັນຕ້ອງ activate virtual environment ຫຼືປ່ຽນ Python ລະບົບທີ່ມີຢູ່.
 
 ---
 
@@ -128,7 +131,7 @@ Repository ແບ່ງສ່ວນການເຮັດວຽກອອກເປ
 | database.py | ສ້າງ SQLite tables ແລະ ຈັດການ CRUD ຂອງ downloads/playlists |
 | player.py | ສ້າງ PlayerWidget ແລະ ຄວບຄຸມການຫຼິ້ນ local media |
 | search_dialog.py | ສ້າງໜ້າຕ່າງຄົ້ນຫາ, ສະແດງຜົນ ແລະ ເລືອກລາຍການ |
-| requirements.txt | ລາຍຊື່ Python packages ທີ່ໂຄງງານຕ້ອງໃຊ້ |
+| pyproject.toml / uv.lock | ລະບຸ dependencies ແລະລັອກເວີຊັນ packages ສຳລັບທຸກ OS |
 | README.md | ອະທິບາຍໂຄງງານ ແລະ ຂັ້ນຕອນຕິດຕັ້ງ |
 
 ### 5.1 ພາບລວມສະຖາປັດຕະຍະກຳ
@@ -387,7 +390,7 @@ self.settings.setValue(
 
 ໃນ PR ນີ້ໄດ້ແກ້ສອງຈຸດຈາກ code review: (1) callback ປຸ່ມ Play ຈະໃຊ້ record ທີ່ຫາກບັນທຶກລົງ SQLite ແລ້ວ ແທນຕົວແປທີ່ບໍ່ມີໃນ scope, ແລະ (2) Player ອ່ານ was_playing ເພື່ອກູ້ສະຖານະການຫຼິ້ນ. ຍັງມີຈຸດທີ່ຄວນກວດ/ປັບປຸງດັ່ງນີ້:
 
-1. **FFmpeg:** ບໍ່ຢູ່ໃນ requirements.txt ແຕ່ downloader ເອີ້ນໃຊ້ FFmpeg postprocessor ສຳລັບ MP3 ແລະ ການລວມ stream. ຕ້ອງຕິດຕັ້ງ FFmpeg ແຍກໃນ operating system ແລະ ກວດວ່າເອີ້ນໃຊ້ໄດ້.
+1. **FFmpeg:** ໂຄງການໃຊ້ imageio-ffmpeg ເພື່ອຈັດຫາ FFmpeg executable ສຳລັບ MP3 ແລະ ການລວມ stream; ບໍ່ຈຳເປັນຕ້ອງຈັດການ FFmpeg ແຍກຜ່ານ requirements ຂອງ OS.
 2. **Analyze links:** ເມື່ອປ້ອນຫຼາຍ URL ຟັງຊັນນີ້ວິເຄາະພຽງ URL ທຳອິດ.
 3. **ຂໍ້ມູນ thumbnail/duration:** database ມີ field ຮອງຮັບ ແຕ່ download flow ປັດຈຸບັນບັນທຶກ thumbnail ເປັນຄ່າຫວ່າງ ແລະ duration ເປັນ 0.
 4. **ສະພາບ Internet ແລະຂໍ້ຈຳກັດຕົ້ນທາງ:** ການຄົ້ນຫາ/ດາວໂຫຼດຈຳເປັນຕ້ອງມີ Internet ແລະ ຂຶ້ນກັບວ່າຕົ້ນທາງອະນຸຍາດໃຫ້ດຶງສື່ໄດ້ຫຼືບໍ່.
@@ -423,4 +426,4 @@ self.settings.setValue(
 - database.py — SQLite schema ແລະ database operations.
 - player.py — PlayerWidget, playback controls, queue ແລະ playback state.
 - search_dialog.py — Search UI ແລະ ການເລືອກ search results.
-- README.md / requirements.txt — ວິທີຕິດຕັ້ງ ແລະ dependencies.
+- README.md / pyproject.toml / uv.lock — ວິທີຕິດຕັ້ງ ແລະ dependencies.

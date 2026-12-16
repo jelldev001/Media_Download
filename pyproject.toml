@@ -1,0 +1,28 @@
+[project]
+name = "velo-media-downloader"
+version = "0.1.0"
+description = "A cross-platform desktop media downloader built with PyQt6 and yt-dlp."
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "certifi==2026.11.20",
+    "charset-normalizer==3.5.3",
+    "idna==3.22",
+    "PyQt6==6.6.1",
+    "PyQt6-Qt6==6.6.1",
+    "PyQt6-sip==13.13.1",
+    "requests==2.34.2",
+    "urllib3==2.8.0",
+    "yt-dlp[default]==2026.12.12",
+    "imageio-ffmpeg==0.8.2",
+]
+
+[dependency-groups]
+build = [
+    "pyinstaller==6.22.3",
+    "Pillow==12.3.0",
+]
+
+[tool.uv]
+package = false
+required-version = "==0.13.16"

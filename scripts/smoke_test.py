@@ -9,7 +9,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PyQt6.QtGui import QIcon
+from PyQt6.QtGui import QIcon, QPixmap, QColor
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 from yt_dlp import YoutubeDL
 from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
@@ -41,7 +41,7 @@ def verify_history_deletion():
     """Exercise single and bulk history deletion without touching media files."""
     with tempfile.TemporaryDirectory() as temp_dir:
         database = Database(str(Path(temp_dir) / "history.db"))
-        playlist_id = database.create_playlist("Smoke test")
+        playlist_id = database.create_playlist("Smoke test", "video")
 
         def playlist_link_count():
             connection = sqlite3.connect(database.db_path)
@@ -85,75 +85,64 @@ def verify_history_deletion():
         assert media_path.is_file(), "Delete all must not delete the downloaded media file"
 
 
-def verify_media_file_deletion(window):
-    """Verify UI deletion also removes tracked files without touching unrelated files."""
+def verify_history_library_separation(window):
+    """History cleanup must not remove local media or playlist relationships."""
     previous_db = window.db
     previous_output_dir = window.output_dir
+    previous_playlist = window.active_playlist_id
 
     with tempfile.TemporaryDirectory() as temp_dir:
         window.db = Database(str(Path(temp_dir) / "history.db"))
         window.output_dir = temp_dir
+        window.active_playlist_id = None
+
+        audio_path = Path(temp_dir) / "audio.mp3"
+        video_path = Path(temp_dir) / "video.mp4"
+        audio_path.write_bytes(b"local audio")
+        video_path.write_bytes(b"local video")
+
+        audio_id = window.db.add_download(
+            "https://example.com/audio", "Audio track", "mp3", "best",
+            str(audio_path), "", 0
+        )
+        video_id = window.db.add_download(
+            "https://example.com/video", "Video clip", "mp4", "best",
+            str(video_path), "", 0
+        )
+
+        audio_playlist = window.db.create_playlist("Audio favorites", "audio")
+        video_playlist = window.db.create_playlist("Video favorites", "video")
+        assert audio_playlist and video_playlist, "Typed playlists were not created"
+        assert window.db.add_to_playlist(audio_playlist, audio_id), "Audio item was rejected by audio playlist"
+        assert window.db.add_to_playlist(video_playlist, video_id), "Video item was rejected by video playlist"
+        assert not window.db.add_to_playlist(audio_playlist, video_id), (
+            "A video was incorrectly allowed in an audio playlist"
+        )
+        assert not window.db.add_to_playlist(video_playlist, audio_id), (
+            "Audio was incorrectly allowed in a video playlist"
+        )
 
         try:
-            shared_file = Path(temp_dir) / "shared.mp4"
-            shared_file.write_bytes(b"shared media")
-            first_id = window.db.add_download(
-                "https://example.com/shared-1",
-                "Shared item one",
-                "mp4",
-                "best",
-                str(shared_file),
-                "",
-                0,
-            )
-            second_id = window.db.add_download(
-                "https://example.com/shared-2",
-                "Shared item two",
-                "mp4",
-                "best",
-                str(shared_file),
-                "",
-                0,
+            window._load_history()
+            assert len(window.playlist_nav_buttons) == 2, (
+                "Audio and video playlists should appear separately in the sidebar"
             )
 
             with patch(
                 "main.QMessageBox.question",
                 return_value=QMessageBox.StandardButton.Yes,
             ):
-                window._delete_history_item(first_id)
-            assert shared_file.is_file(), (
-                "Deleting one of multiple records must keep their shared media file"
-            )
-            assert any(row[0] == second_id for row in window.db.get_all_downloads()), (
-                "The remaining shared-file history record was unexpectedly removed"
-            )
+                window._delete_history_item(audio_id)
 
-            with patch(
-                "main.QMessageBox.question",
-                return_value=QMessageBox.StandardButton.Yes,
-            ):
-                window._delete_history_item(second_id)
-            assert not shared_file.exists(), (
-                "Deleting the last record must remove its downloaded media file"
-            )
-
-            bulk_one = Path(temp_dir) / "bulk-one.mp4"
-            bulk_two = Path(temp_dir) / "bulk-two.mp3"
-            untracked = Path(temp_dir) / "not-managed-by-velo.txt"
-            for path in (bulk_one, bulk_two, untracked):
-                path.write_bytes(b"test content")
-
-            window.db.add_download(
-                "https://example.com/bulk-one", "Bulk one", "mp4", "best",
-                str(bulk_one), "", 0
-            )
-            window.db.add_download(
-                "https://example.com/bulk-two", "Bulk two", "mp3", "best",
-                str(bulk_two), "", 0
-            )
-            window.db.add_download(
-                "https://example.com/bulk-two-duplicate", "Bulk duplicate", "mp4", "best",
-                str(bulk_one), "", 0
+            assert all(
+                row[0] != audio_id for row in window.db.get_history_downloads()
+            ), "Removing one history entry did not hide it from History"
+            assert any(
+                row[0] == audio_id for row in window.db.get_library_downloads()
+            ), "Removing history also removed the item from My Library"
+            assert audio_path.is_file(), "Removing history deleted the local media file"
+            assert [row[0] for row in window.db.get_playlist_items(audio_playlist)] == [audio_id], (
+                "Removing history deleted the item's playlist relationship"
             )
 
             with patch(
@@ -162,60 +151,119 @@ def verify_media_file_deletion(window):
             ):
                 window._delete_all_history()
 
-            assert not bulk_one.exists(), "Delete all left a tracked MP4 file on disk"
-            assert not bulk_two.exists(), "Delete all left a tracked MP3 file on disk"
-            assert untracked.is_file(), (
-                "Delete all must not remove unrelated files from the download folder"
+            assert not window.db.get_history_downloads(), (
+                "Delete all did not clear visible Download History"
             )
-            assert not window.db.get_all_downloads(), "Delete all left database records"
+            library_ids = {row[0] for row in window.db.get_library_downloads()}
+            assert library_ids == {audio_id, video_id}, (
+                "Clearing History also removed records from My Library"
+            )
+            assert audio_path.is_file() and video_path.is_file(), (
+                "Clearing History deleted local media files"
+            )
+            assert window.db.get_playlist_items(audio_playlist)[0][0] == audio_id
+            assert window.db.get_playlist_items(video_playlist)[0][0] == video_id
 
-            # Files left behind by older releases have no database row. Let users
-            # select these manually, while protecting tracked files and other folders.
-            orphan = Path(temp_dir) / "old-leftover.m4a"
-            tracked = Path(temp_dir) / "still-listed.mp4"
-            orphan.write_bytes(b"old orphan")
-            tracked.write_bytes(b"still tracked")
-            window.db.add_download(
-                "https://example.com/tracked",
-                "Still tracked",
-                "mp4",
-                "best",
-                str(tracked),
-                "",
-                0,
+            # The independent library still plays both media types from local files.
+            window._load_history()
+            assert window.library_table.rowCount() == 2, (
+                "Hidden history items are not visible in My Library"
+            )
+            assert window.library_table.columnCount() == 6, (
+                "Library checkbox selection column is missing"
             )
 
-            with tempfile.TemporaryDirectory() as outside_dir:
-                outside_file = Path(outside_dir) / "outside.mp4"
-                outside_file.write_bytes(b"outside current output folder")
-                with patch(
-                    "main.QFileDialog.getOpenFileNames",
-                    return_value=(
-                        [str(orphan), str(tracked), str(outside_file)],
-                        "Media files",
-                    ),
-                ):
-                    with patch(
-                        "main.QMessageBox.question",
-                        return_value=QMessageBox.StandardButton.Yes,
-                    ):
-                        with patch("main.QMessageBox.information"):
-                            window._clean_orphaned_media_files()
+            window.video_page.set_media(str(audio_path), "Audio track", False, "")
+            assert window.video_page.preview_stack.currentWidget() is window.video_page.artwork_panel, (
+                "MP3 playback did not use the central artwork panel"
+            )
+            assert window.video_page.fullscreen_button.isHidden(), (
+                "Fullscreen control should be hidden for audio"
+            )
+            window.video_page.set_media(str(video_path), "Video clip", True, "")
+            assert window.video_page.preview_stack.currentWidget() is window.video_page.video_widget, (
+                "MP4 playback did not use the in-app video surface"
+            )
+            assert not window.video_page.fullscreen_button.isHidden(), (
+                "Fullscreen control should be available for video"
+            )
 
-                assert not orphan.exists(), (
-                    "The reviewed cleanup did not remove an old untracked media file"
-                )
-                assert tracked.is_file(), (
-                    "The reviewed cleanup must not delete a file still tracked by History"
-                )
-                assert outside_file.is_file(), (
-                    "The reviewed cleanup must not delete files outside the selected folder"
-                )
+            # The compact player artwork is retained for both formats. If the
+            # source has no cover, the fallback icon must remain visible.
+            cover_path = Path(temp_dir) / "cover.png"
+            cover = QPixmap(64, 64)
+            cover.fill(QColor("#c4fb59"))
+            assert cover.save(str(cover_path)), "Could not create test cover artwork"
+
+            window.player.current_thumbnail = str(cover_path)
+            window.player._load_art(str(cover_path))
+            assert not window.player.art_label.pixmap().isNull(), (
+                "Player bar did not show an available media cover"
+            )
+            window.player.is_video = True
+            window.player.current_thumbnail = str(cover_path)
+            window.player._load_art(str(cover_path))
+            assert not window.player.art_label.pixmap().isNull(), (
+                "Player bar cover artwork should also show for video"
+            )
+            window.player.current_thumbnail = ""
+            window.player._load_art("")
+            assert window.player.art_label.text() == "♫", (
+                "Missing media artwork did not fall back to the default icon"
+            )
         finally:
             window.db = previous_db
             window.output_dir = previous_output_dir
+            window.active_playlist_id = previous_playlist
+            window.video_page.set_media("", "", False, "")
             window._load_history()
             window._update_storage_card()
+
+
+def verify_legacy_playlist_migration():
+    """Old playlists with mixed file types are split when the DB is upgraded."""
+    with tempfile.TemporaryDirectory() as temp_dir:
+        path = Path(temp_dir) / "legacy.db"
+        connection = sqlite3.connect(path)
+        connection.executescript(
+            """
+            CREATE TABLE downloads (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                url TEXT, title TEXT, format_type TEXT, quality TEXT,
+                file_path TEXT, thumbnail TEXT, duration INTEGER,
+                status TEXT, created_at TEXT
+            );
+            CREATE TABLE playlists (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT UNIQUE,
+                created_at TEXT
+            );
+            CREATE TABLE playlist_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                playlist_id INTEGER,
+                download_id INTEGER,
+                position INTEGER
+            );
+            INSERT INTO downloads VALUES
+                (1, 'audio-url', 'Audio', 'mp3', 'best', '/tmp/legacy.mp3', '', 0, 'completed', '2026-01-01'),
+                (2, 'video-url', 'Video', 'mp4', 'best', '/tmp/legacy.mp4', '', 0, 'completed', '2026-01-02');
+            INSERT INTO playlists VALUES (1, 'Legacy mix', '2026-01-01');
+            INSERT INTO playlist_items VALUES (1, 1, 1, 1);
+            INSERT INTO playlist_items VALUES (2, 1, 2, 2);
+            """
+        )
+        connection.commit()
+        connection.close()
+
+        database = Database(str(path))
+        playlists = database.get_playlists()
+        assert len(playlists) == 2, "A legacy mixed playlist was not separated"
+        audio_playlist = next(item for item in playlists if item[3] == "audio")
+        video_playlist = next(item for item in playlists if item[3] == "video")
+        assert [row[0] for row in database.get_playlist_items(audio_playlist[0])] == [1]
+        assert [row[0] for row in database.get_playlist_items(video_playlist[0])] == [2]
+
+
 
 
 def verify_player_cleanup(window):
@@ -279,11 +327,14 @@ def main():
     assert search_dialog.list.selectionMode().name == "SingleSelection", "Search must select one result at a time"
     assert not hasattr(search_dialog, "btn_select_all"), "Bulk search selection must be removed"
     search_dialog.close()
-    assert set(window.nav_buttons) == {0, 1, 2, 3}, "Navigation indexes do not match the page stack"
+    assert set(window.nav_buttons) == {0, 1, 2}, "Video Player should not be a sidebar navigation tab"
     assert window.history_delete_all_button.text() == "Delete all", "History clear control is missing"
     assert window.history_table.columnCount() == 5, "History table has an unexpected action-column layout"
+    assert window.library_table.columnCount() == 6, "My Library selection controls are missing"
+    assert hasattr(window, "add_to_playlist_button"), "Add to playlist action is missing"
     verify_player_cleanup(window)
-    verify_media_file_deletion(window)
+    verify_history_library_separation(window)
+    verify_legacy_playlist_migration()
     assert not QIcon(str(resource_path("assets/velo-logo.svg"))).isNull(), (
         "Source vector app logo did not load"
     )

@@ -24,7 +24,7 @@ jobs:
             asset_suffix: macos-x64
             platform: macos
             deno_target: x86_64-apple-darwin
-          - os: macos-15
+          - os: macos-26
             label: macOS Apple Silicon
             artifact: velo-macos-arm64
             asset_suffix: macos-arm64

@@ -183,7 +183,6 @@ class PlayerWidget(QWidget):
         super().resizeEvent(event)
         width = event.size().width()
         compact = width < 900
-        self.art_label.setVisible(width >= 760)
         self.subtitle_label.setVisible(not compact)
         self.volume_label.setVisible(not compact)
         self.vol_slider.setVisible(not compact)
@@ -342,6 +341,7 @@ class PlayerWidget(QWidget):
         for key in (
             "player/current_file",
             "player/current_title",
+            "player/current_thumbnail",
             "player/current_download_id",
             "player/position_ms",
             "player/current_index",
@@ -661,13 +661,6 @@ class FullscreenVideoWidget(QVideoWidget):
     def __init__(self):
         super().__init__()
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape:
-            self.fullscreenToggleRequested.emit()
-            event.accept()
-            return
-        super().keyPressEvent(event)
 
     def mouseDoubleClickEvent(self, event):
         self.fullscreenToggleRequested.emit()

@@ -3,8 +3,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QSettings, QStandardPaths, QThreadPool
-from PyQt6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
+from PyQt6.QtCore import Qt, QSettings, QStandardPaths
+from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLineEdit, QPushButton, QLabel, QComboBox, QTableWidget,
@@ -18,7 +18,6 @@ from player import PlayerWidget, VideoPlayerPage
 from search_dialog import SearchDialog
 from media_details_dialog import MediaDetailsDialog
 from playlist_dialog import PlaylistDialog
-from thumbnail_loader import ThumbnailTask
 from app_support import resource_path, configure_media_tools
 from app_version import APP_NAME, APP_VERSION, ORGANIZATION_NAME
 from system_info import collect_system_report
@@ -249,6 +248,8 @@ class MainWindow(QMainWindow):
             for index in range(min(4, self.pages.count())):
                 page = self.pages.widget(index)
                 if page and page.layout():
+                    if page is self.video_page and self._video_fullscreen:
+                        continue
                     page.layout().setContentsMargins(margin, 20 if compact_content else 27, margin, 18 if compact_content else 24)
         if hasattr(self, "queue_table"):
             self.queue_table.setColumnHidden(2, width < 860)
@@ -668,7 +669,7 @@ class MainWindow(QMainWindow):
                 play_button.clicked.connect(
                     lambda checked=False, selected_record=saved_record:
                     self._play_record_from_collection(
-                        selected_record, self.db.get_all_downloads()
+                        selected_record, self.db.get_library_downloads()
                     )
                 )
             else:
@@ -774,7 +775,7 @@ class MainWindow(QMainWindow):
     def _apply_library_filter(self):
         counts = {"all": self.library_table.rowCount(), "video": 0, "audio": 0}
         for row in range(self.library_table.rowCount()):
-            type_item = self.library_table.item(row, 1)
+            type_item = self.library_table.item(row, 2)
             media_type = type_item.text().lower() if type_item else "other"
             counts["video"] += media_type == "video"
             counts["audio"] += media_type == "audio"
@@ -822,7 +823,7 @@ class MainWindow(QMainWindow):
         clean_orphans = QPushButton("Clean old files")
         clean_orphans.setObjectName("quietButton")
         clean_orphans.setToolTip(
-            "Select leftover media files in the download folder that are no longer in History"
+            "Select leftover media files in the download folder that are not in My Library"
         )
         clean_orphans.clicked.connect(self._clean_orphaned_media_files)
         actions.addWidget(clean_orphans)
@@ -830,7 +831,7 @@ class MainWindow(QMainWindow):
 
         delete_all = QPushButton("Delete all")
         delete_all.setObjectName("historyDeleteAllButton")
-        delete_all.setToolTip("Remove all History entries and permanently delete their downloaded files")
+        delete_all.setToolTip("Remove all entries from History while keeping My Library and playlists")
         delete_all.setStyleSheet(
             "QPushButton#historyDeleteAllButton { background:#3a2524; color:#f29a91; "
             "border:1px solid #56312f; border-radius:8px; padding:9px 13px; font-weight:700; }"
@@ -1134,19 +1135,6 @@ class MainWindow(QMainWindow):
             return
         self.player.set_queue(playable, selected_index)
 
-    def _play_from_history(self, row, column):
-        item = self.history_table.item(row, 0)
-        if item:
-            record = item.data(Qt.ItemDataRole.UserRole)
-            self._play_record_from_collection(record, self.db.get_history_downloads())
-
-    def _play_library_row(self, row, column):
-        item = self.library_table.item(row, 0)
-        if item:
-            record = item.data(Qt.ItemDataRole.UserRole)
-            collection = (self.db.get_playlist_items(self.active_playlist_id) if self.active_playlist_id is not None else self.db.get_library_downloads())
-            self._play_record_from_collection(record, collection)
-
     @staticmethod
     def _media_path_key(file_path):
         """Normalize a recorded media path for duplicate-reference checks."""
@@ -1254,7 +1242,7 @@ class MainWindow(QMainWindow):
             self,
             "Delete selected old media files?",
             f"Permanently delete {len(eligible)} selected media file(s) from the current "
-            f"download folder? These files are not linked to History.\n\n{names}"
+            f"download folder? These files are not tracked in My Library.\n\n{names}"
             "\n\nThis cannot be undone.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,

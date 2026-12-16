@@ -106,6 +106,38 @@ APP_STYLESHEET = """
             }
             QListWidget::item { padding: 11px; border-radius: 7px; }
             QListWidget::item:selected { background: #293326; color: #d6f5a1; }
+            #playlistSectionLabel {
+                color:#7d8a80;font-size:9px;font-weight:800;
+                letter-spacing:1.1px;padding:8px 8px 3px;
+            }
+            QPushButton#playlistNavButton {
+                background:transparent;color:#aab4ab;border:0;
+                border-radius:8px;text-align:left;padding:8px 9px;
+                font-size:11px;font-weight:650;
+            }
+            QPushButton#playlistNavButton:hover {
+                background:#222a25;color:#e7f0e1;
+            }
+            QMessageBox, QFileDialog, QInputDialog {
+                background:#171c1b;color:#e8eee6;
+            }
+            QMessageBox QLabel, QInputDialog QLabel {
+                color:#e8eee6;font-size:12px;min-width:300px;
+            }
+            QMessageBox QPushButton, QFileDialog QPushButton, QInputDialog QPushButton {
+                background:#242a28;color:#dce2da;border:1px solid #303936;
+                border-radius:7px;padding:8px 14px;min-width:78px;
+                font-weight:650;
+            }
+            QMessageBox QPushButton:hover, QFileDialog QPushButton:hover,
+            QInputDialog QPushButton:hover {
+                background:#303a34;border-color:#8da94d;
+            }
+            QFileDialog QListView, QFileDialog QTreeView {
+                background:#101413;color:#e8eee6;
+                border:1px solid #303936;selection-background-color:#36482a;
+            }
+
             QProgressBar {
                 background: #303735; border: 0; border-radius: 2px; min-height: 5px;
                 max-height: 5px;

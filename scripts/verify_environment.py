@@ -82,7 +82,8 @@ def main() -> int:
             text=True,
         )
         actual_uv = (uv_result.stdout or uv_result.stderr).strip()
-        if uv_result.returncode != 0 or actual_uv != f"uv {expected_uv}":
+        actual_uv_version = actual_uv.split()[1] if actual_uv.startswith("uv ") else ""
+        if uv_result.returncode != 0 or actual_uv_version != expected_uv:
             errors.append(f"uv must be {expected_uv}; found {actual_uv!r}")
 
     package_versions = expected_package_versions(config)

@@ -13,7 +13,6 @@ permissions:
 
 jobs:
   build:
-  build:
     name: Build ${{ matrix.label }}
     strategy:
       fail-fast: false

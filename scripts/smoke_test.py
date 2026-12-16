@@ -9,7 +9,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PyQt6.QtGui import QIcon
+from PyQt6.QtGui import QIcon, QPixmap, QColor
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 from yt_dlp import YoutubeDL
 from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
@@ -186,6 +186,30 @@ def verify_history_library_separation(window):
             )
             assert not window.video_page.fullscreen_button.isHidden(), (
                 "Fullscreen control should be available for video"
+            )
+
+            # The compact player artwork is retained for both formats. If the
+            # source has no cover, the fallback icon must remain visible.
+            cover_path = Path(temp_dir) / "cover.png"
+            cover = QPixmap(64, 64)
+            cover.fill(QColor("#c4fb59"))
+            assert cover.save(str(cover_path)), "Could not create test cover artwork"
+
+            window.player.current_thumbnail = str(cover_path)
+            window.player._load_art(str(cover_path))
+            assert not window.player.art_label.pixmap().isNull(), (
+                "Player bar did not show an available media cover"
+            )
+            window.player.is_video = True
+            window.player.current_thumbnail = str(cover_path)
+            window.player._load_art(str(cover_path))
+            assert not window.player.art_label.pixmap().isNull(), (
+                "Player bar cover artwork should also show for video"
+            )
+            window.player.current_thumbnail = ""
+            window.player._load_art("")
+            assert window.player.art_label.text() == "♫", (
+                "Missing media artwork did not fall back to the default icon"
             )
         finally:
             window.db = previous_db

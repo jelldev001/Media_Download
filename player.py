@@ -32,6 +32,8 @@ class PlayerWidget(QWidget):
         self.current_file = None
         self.current_title = ""
         self.current_thumbnail = ""
+        self._art_pixmap = None
+        self._art_task = None
         self.current_download_id = None
         self.is_video = False
         self.queue = []
@@ -97,6 +99,13 @@ class PlayerWidget(QWidget):
 
         media_info = QHBoxLayout()
         media_info.setSpacing(12)
+
+        self.art_label = QLabel("♫")
+        self.art_label.setObjectName("playerArt")
+        self.art_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.art_label.setFixedSize(54, 54)
+        self.art_label.setToolTip("Current media artwork")
+        media_info.addWidget(self.art_label)
 
         text_column = QVBoxLayout()
         text_column.setSpacing(5)
@@ -183,12 +192,77 @@ class PlayerWidget(QWidget):
         super().resizeEvent(event)
         width = event.size().width()
         compact = width < 900
+        self.art_label.setVisible(width >= 760)
         self.subtitle_label.setVisible(not compact)
         self.volume_label.setVisible(not compact)
         self.vol_slider.setVisible(not compact)
         self.title_label.setMaximumWidth(150 if compact else 245)
         self.root_layout.setContentsMargins(12 if compact else 24, 8, 12 if compact else 24, 8)
         self.root_layout.setSpacing(10 if compact else 22)
+        self._scale_art()
+
+    def _set_default_art(self):
+        self.art_label.setPixmap(QPixmap())
+        self.art_label.setText("♫")
+        self.art_label.setStyleSheet(
+            "background:#475b45;color:#e5f0dd;border-radius:10px;"
+            "font-size:25px;font-weight:700;"
+        )
+
+    def _load_art(self, source):
+        self._art_pixmap = None
+        self._set_default_art()
+        source = str(source or "").strip()
+        if not source:
+            return
+
+        if os.path.isfile(source):
+            pixmap = QPixmap(source)
+            if not pixmap.isNull():
+                self._set_art_pixmap(pixmap)
+            return
+
+        if not source.startswith(("https://", "http://")):
+            return
+
+        task = ThumbnailTask(source)
+        task.signals.loaded.connect(self._on_art_loaded)
+        task.signals.failed.connect(self._on_art_failed)
+        self._art_task = task
+        QThreadPool.globalInstance().start(task)
+
+    def _on_art_loaded(self, url, data):
+        if url != self.current_thumbnail:
+            return
+        pixmap = QPixmap()
+        if pixmap.loadFromData(data):
+            self._set_art_pixmap(pixmap)
+
+    def _on_art_failed(self, url, _error):
+        if url == self.current_thumbnail:
+            self._set_default_art()
+
+    def _set_art_pixmap(self, pixmap):
+        self._art_pixmap = pixmap
+        self.art_label.setText("")
+        self.art_label.setStyleSheet(
+            "background:#171c1b;border:0;border-radius:10px;"
+        )
+        self._scale_art()
+
+    def _scale_art(self):
+        if not self._art_pixmap or self._art_pixmap.isNull():
+            return
+        target = self.art_label.size()
+        if target.width() <= 0 or target.height() <= 0:
+            return
+        self.art_label.setPixmap(
+            self._art_pixmap.scaled(
+                target,
+                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
 
     def _connect_signals(self):
         self.player.durationChanged.connect(self._on_duration_changed)
@@ -263,6 +337,7 @@ class PlayerWidget(QWidget):
         self.current_title = track["title"]
         self.current_download_id = track.get("download_id")
         self.current_thumbnail = str(track.get("thumbnail") or "")
+        self._load_art(self.current_thumbnail)
         self.is_video = self.is_video_file(self.current_file)
         self._pending_seek = max(0, int(restore_position or 0))
         self._restoring = restore_position > 0
@@ -328,6 +403,8 @@ class PlayerWidget(QWidget):
         self.current_title = ""
         self.current_download_id = None
         self.current_thumbnail = ""
+        self._art_pixmap = None
+        self._set_default_art()
         self.is_video = False
 
         self.title_label.setText("Nothing playing yet")

@@ -7,7 +7,7 @@ ARG DENO_VERSION=2.9.9
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PYTHONPYCACHEPREFIX=/tmp/pycache \
+    PYTHONPYCACHEPREFIX=/home/velo/.cache/pycache \
     HOME=/home/velo
 
 WORKDIR /workspace
@@ -50,6 +50,7 @@ RUN groupadd --gid 1000 velo \
     && useradd --uid 1000 --gid velo --create-home --shell /bin/bash velo \
     && mkdir -p \
         /workspace \
+        /home/velo/.cache/pycache \
         /home/velo/Downloads/Velo \
         /home/velo/.local/share/Jelly/Velo \
         /home/velo/.config/Jelly \

@@ -69,7 +69,7 @@ services:
       PYTHONUNBUFFERED: "1"
       VELO_REQUIRE_EXACT_PYTHON: "1"
       VELO_DISABLE_LEGACY_DB_MIGRATION: "1"
-      PYTHONPYCACHEPREFIX: /tmp/pycache
+      PYTHONPYCACHEPREFIX: /home/velo/.cache/pycache
     command:
       - bash
       - -lc

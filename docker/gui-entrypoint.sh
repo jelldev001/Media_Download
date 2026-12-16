@@ -23,6 +23,8 @@ cleanup() {
   done
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 Xvfb "$DISPLAY" -screen 0 1440x900x24 -nolisten tcp -ac \
   > /tmp/velo-xvfb.log 2>&1 &

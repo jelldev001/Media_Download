@@ -70,7 +70,7 @@ services:
       - bash
       - -lc
       - >-
-        mkdir -p "$HOME" "$XDG_CONFIG_HOME"
+        mkdir -p /tmp/velo-test-home /tmp/velo-test-home/.config
         &&
         python scripts/verify_environment.py
         &&

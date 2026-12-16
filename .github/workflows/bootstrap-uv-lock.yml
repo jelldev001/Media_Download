@@ -18,7 +18,7 @@ jobs:
       - name: Install pinned uv
         uses: astral-sh/setup-uv@v6
         with:
-          version: "0.10.0"
+          version: "0.13.16"
           enable-cache: true
 
       - name: Generate universal lockfile

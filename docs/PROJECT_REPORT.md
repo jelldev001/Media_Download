@@ -95,25 +95,28 @@ Velo — Media Downloader ແມ່ນໂປຣແກຣມ Desktop ທີ່ພ
 
 ### 4.1 ຄວາມຕ້ອງການເບື້ອງຕົ້ນ
 
-ອີງຕາມ README ແລະ requirements.txt ຂອງ repository:
+ອີງຕາມ pyproject.toml ແລະ uv.lock ຂອງ repository:
 
-- Python 3.13
-- PyQt6
-- yt-dlp
-- requests
+- Python 3.13.17 (ລັອກໄວ້ໃນ .python-version)
+- uv 0.13.16
+- PyQt6, yt-dlp ແລະ requests
+- Deno 2.9.9
+- imageio-ffmpeg ສຳລັບ FFmpeg executable
 
-**ຂໍ້ຄວນຮູ້:** FFmpeg ບໍ່ໄດ້ຖືກລະບຸໃນ requirements.txt. ຄວນຕິດຕັ້ງ FFmpeg ໃນ operating system ແລະ ກວດວ່າເອີ້ນໃຊ້ໄດ້ ກ່ອນທົດສອບ MP3 conversion ຫຼື ການລວມ video/audio streams.
+uv.lock ເກັບລັອກເວີຊັນ packages ທັງໝົດລວມທັງ dependencies ທີ່ຕິດຕັ້ງຕໍ່ເນື່ອງ.
 
 ### 4.2 ວິທີຕິດຕັ້ງ ແລະ ເປີດໂປຣແກຣມ
 
+ຕິດຕັ້ງ uv ແລ້ວໃຊ້ຄຳສັ່ງຊຸດດຽວກັນໃນ macOS, Windows ແລະ Linux:
+
 ~~~bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python main.py
+uv python install
+uv sync --locked --all-groups
+uv run --locked python scripts/verify_environment.py
+uv run --locked python main.py
 ~~~
 
-ຄຳສັ່ງເປີດ virtual environment ຂ້າງເທິງເປັນຕົວຢ່າງສຳລັບ macOS/Linux. ຖ້າໃຊ້ Windows ຕ້ອງໃຊ້ຄຳສັ່ງ activate ຂອງ Windows.
+uv ອ່ານເວີຊັນ Python ຈາກ .python-version, ສ້າງ .venv ແລະຕິດຕັ້ງ packages ຈາກ uv.lock. ບໍ່ຈຳເປັນຕ້ອງ activate virtual environment ຫຼືປ່ຽນ Python ລະບົບທີ່ມີຢູ່.
 
 ---
 
@@ -128,7 +131,7 @@ Repository ແບ່ງສ່ວນການເຮັດວຽກອອກເປ
 | database.py | ສ້າງ SQLite tables ແລະ ຈັດການ CRUD ຂອງ downloads/playlists |
 | player.py | ສ້າງ PlayerWidget ແລະ ຄວບຄຸມການຫຼິ້ນ local media |
 | search_dialog.py | ສ້າງໜ້າຕ່າງຄົ້ນຫາ, ສະແດງຜົນ ແລະ ເລືອກລາຍການ |
-| requirements.txt | ລາຍຊື່ Python packages ທີ່ໂຄງງານຕ້ອງໃຊ້ |
+| pyproject.toml / uv.lock | ລະບຸ dependencies ແລະລັອກເວີຊັນ packages ສຳລັບທຸກ OS |
 | README.md | ອະທິບາຍໂຄງງານ ແລະ ຂັ້ນຕອນຕິດຕັ້ງ |
 
 ### 5.1 ພາບລວມສະຖາປັດຕະຍະກຳ

@@ -10,8 +10,8 @@ The team uses **uv** for Python version management, dependency installation, and
 
 The shared baseline is:
 
-- Python **3.13.18**, pinned in `.python-version`.
-- uv **0.10.0**, pinned in `pyproject.toml`.
+- Python **3.13.17**, pinned in `.python-version`.
+- uv **0.13.16**, pinned in `pyproject.toml`.
 - Python package versions, including transitive dependencies, pinned in the committed `uv.lock`.
 - Deno **2.9.9** for yt-dlp JavaScript challenge support.
 
@@ -47,9 +47,9 @@ uv python install
 uv sync --locked --all-groups
 ```
 
-uv reads Python **3.13.18** from `.python-version`, downloads that interpreter if it is missing, creates the local `.venv`, and installs the exact dependency versions from `uv.lock`.
+uv reads Python **3.13.17** from `.python-version`, downloads that interpreter if it is missing, creates the local `.venv`, and installs the exact dependency versions from `uv.lock`.
 
-You do not need to uninstall another Python version from your computer. For example, a machine that already has Python 3.15 can keep it; commands run through `uv` use this project's pinned Python 3.13.18.
+You do not need to uninstall another Python version from your computer. For example, a machine that already has Python 3.15 can keep it; commands run through `uv` use this project's pinned Python 3.13.17.
 
 ### 3. Install Deno 2.9.9
 

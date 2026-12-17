@@ -9,7 +9,9 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QIcon, QPixmap, QColor
+from PyQt6.QtMultimedia import QMediaPlayer
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 from yt_dlp import YoutubeDL
 from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
@@ -17,7 +19,11 @@ from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
 from app_support import get_ffmpeg_location, resource_path
 from app_version import APP_NAME, ORGANIZATION_NAME
 from database import Database
-from downloader import validate_single_url
+from downloader import (
+    Downloader, _apply_cookie_option, _extract_html_candidates,
+    _extract_with_fallbacks, _first_media_entry, _format_yt_dlp_error,
+    _is_anti_bot_html, validate_single_url,
+)
 from search_dialog import SearchDialog
 from main import MainWindow
 from system_info import collect_system_report
@@ -180,6 +186,9 @@ def verify_history_library_separation(window):
             assert window.video_page.fullscreen_button.isHidden(), (
                 "Fullscreen control should be hidden for audio"
             )
+            assert window.video_page.status_label.isHidden(), (
+                "Player footer status bar (zone 2) should remain hidden during audio playback"
+            )
             window.video_page.set_media(str(video_path), "Video clip", True, "")
             assert window.video_page.preview_stack.currentWidget() is window.video_page.video_widget, (
                 "MP4 playback did not use the in-app video surface"
@@ -187,6 +196,83 @@ def verify_history_library_separation(window):
             assert not window.video_page.fullscreen_button.isHidden(), (
                 "Fullscreen control should be available for video"
             )
+            assert window.video_page.status_label.isHidden(), (
+                "Player footer status bar (zone 2) should remain hidden during video playback"
+            )
+
+            # Mini video player docks at bottom-right when navigating away from a video
+            # and restores the full player view when clicked.
+            window.show()
+            window.player.load_file(str(video_path), "Video clip", video_id, "")
+            assert window.pages.currentIndex() == 3, "Loading video did not open media view"
+            assert not window.mini_video.isVisible(), "Mini video must stay hidden on player view"
+            assert window.player.player.videoOutput() is window.video_page.video_widget
+
+            window._navigate(1)
+            assert window.mini_video.isVisible(), "Mini video did not appear on another tab"
+            assert window.player.player.videoOutput() is window.mini_video.video_widget
+            assert window.mini_video.x() > window.pages.width() // 2
+            assert window.mini_video.y() > window.pages.height() // 2
+
+            window.mini_video.expandRequested.emit()
+            assert window.pages.currentIndex() == 3, "Clicking mini video did not restore full view"
+            assert not window.mini_video.isVisible(), "Mini video remained visible after restore"
+            assert window.player.player.videoOutput() is window.video_page.video_widget
+
+            window._navigate(0)
+            assert window.mini_video.isVisible(), "Mini video did not reappear on Downloads tab"
+            window.mini_video.closeRequested.emit()
+            assert not window.mini_video.isVisible(), "Closing mini video did not hide it"
+            window.player.openPlayerRequested.emit()
+            assert window.pages.currentIndex() == 3, "Clicking player artwork did not reopen player"
+
+            window.player.load_file(str(audio_path), "Audio track", audio_id, "")
+            window._navigate(1)
+            assert not window.mini_video.isVisible(), "Mini video must not appear for audio"
+
+            # Sequential queue playback: 1 -> 2 -> 3 -> 4, stop at end, play again -> 1.
+            seq_records = []
+            for idx in range(1, 5):
+                track_file = Path(temp_dir) / f"track-{idx}.mp4"
+                track_file.write_bytes(b"local video")
+                seq_records.append({
+                    "path": str(track_file),
+                    "title": f"Track {idx}",
+                    "download_id": 100 + idx,
+                })
+            assert window.player.set_queue(seq_records, 0)
+            window._navigate(1)
+            assert window.mini_video.isVisible(), "Mini video should stay visible while browsing"
+            for expected_next in range(1, 4):
+                window.player._start_playback_after_load = None
+                window.player._pending_seek = None
+                window.player._restoring = False
+                window.player._on_status(QMediaPlayer.MediaStatus.EndOfMedia)
+                assert window.player.current_index == expected_next, (
+                    f"Queue did not advance sequentially to index {expected_next}"
+                )
+                assert window.pages.currentIndex() == 1, (
+                    "Auto-advancing should not hijack the current tab"
+                )
+                assert window.mini_video.isVisible(), "Mini video should remain visible across auto-advance"
+
+            window.player._start_playback_after_load = None
+            window.player._pending_seek = None
+            window.player._restoring = False
+            window.player._on_status(QMediaPlayer.MediaStatus.EndOfMedia)
+            assert window.player._queue_finished, "Queue did not mark finished at last item"
+            assert not window.player.btn_play.isChecked(), "Play button stayed active after queue ended"
+            window.player.toggle_play()
+            assert window.player.current_index == 0, "Pressing Play after queue end did not restart at track 1"
+            assert not window.player._queue_finished
+
+            # Selecting both MP3 and MP4 for one playlist must trigger a warning popup.
+            for row in range(window.library_table.rowCount()):
+                window.library_table.item(row, 0).setCheckState(Qt.CheckState.Checked)
+            with patch("main.QMessageBox.warning") as mock_warning:
+                window._add_selected_to_playlist()
+                assert mock_warning.called, "Mixed audio/video playlist selection did not warn"
+            window.player.clear_media()
 
             # The compact player artwork is retained for both formats. If the
             # source has no cover, the fallback icon must remain visible.
@@ -212,6 +298,8 @@ def verify_history_library_separation(window):
                 "Missing media artwork did not fall back to the default icon"
             )
         finally:
+            window.player.clear_media()
+            window.hide()
             window.db = previous_db
             window.output_dir = previous_output_dir
             window.active_playlist_id = previous_playlist
@@ -298,10 +386,13 @@ def verify_player_cleanup(window):
 
 def verify_single_url_workflow():
     assert validate_single_url("https://example.com/video?id=1") == "https://example.com/video?id=1"
+    redirect_url = "https://l.facebook.com/l.php?u=https://example.com/video"
+    assert validate_single_url(redirect_url) == redirect_url
     invalid_values = (
         "",
         "https://example.com/1 https://example.com/2",
         "https://example.com/1,https://example.com/2",
+        "https://example.com/1https://example.com/2",
         "file:///tmp/video.mp4",
     )
     for value in invalid_values:
@@ -310,6 +401,69 @@ def verify_single_url_workflow():
         except ValueError:
             continue
         raise AssertionError(f"Invalid or multiple URL was accepted: {value!r}")
+
+    # Multi-entry wrapper extraction (e.g. X/IG/FB carousels) & cookie options.
+    nested = {
+        "_type": "playlist",
+        "entries": [{"id": "clip1", "title": "Clip", "requested_downloads": [{"filepath": __file__}]}],
+    }
+    entry = _first_media_entry(nested)
+    assert entry["id"] == "clip1"
+    assert Downloader._resolve_downloaded_file(None, nested, entry, "mp4") == __file__
+
+    browser_opts = {}
+    _apply_cookie_option(browser_opts, "browser:chrome")
+    assert browser_opts["cookiesfrombrowser"] == ("chrome",)
+    file_opts = {}
+    _apply_cookie_option(file_opts, __file__)
+    assert file_opts["cookiefile"] == __file__
+
+    # Webpage HTML fallback discovers lazy iframes, Blogger embeds, and escaped streams.
+    sample_html = """
+    <html><head><title>Sample Post</title></head><body>
+      <iframe data-src="https://www.blogger.com/video.g?token=ABC123"></iframe>
+      <script>var src="https:\\/\\/cdn.example.com\\/clip.mp4?hd=1";</script>
+      <iframe src="https://googleads.g.doubleclick.net/pagead/ads"></iframe>
+    </body></html>
+    """
+    candidates = _extract_html_candidates("https://example.blogspot.com/2026/12/d.html", sample_html)
+    assert "https://cdn.example.com/clip.mp4?hd=1" in candidates
+    assert "https://www.blogger.com/video.g?token=ABC123" in candidates
+    assert all("doubleclick" not in item for item in candidates)
+    assert _is_anti_bot_html("<title>Just a moment...</title><div class='cf-turnstile'></div>", 403)
+    assert not _is_anti_bot_html(sample_html, 200)
+    safari_err = _format_yt_dlp_error(
+        PermissionError("[Errno 1] Operation not permitted: '/Users/mac/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies'")
+    )
+    assert "Full Disk Access" in safari_err and "cookies.txt" in safari_err
+
+    # X/Twitter retries with syndication API when GraphQL reports no video.
+    calls = []
+
+    class FakeYDL:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, target_url, download=False):
+            calls.append((target_url, self.opts.get("extractor_args")))
+            if self.opts.get("extractor_args", {}).get("twitter", {}).get("api") == ["syndication"]:
+                return {"id": "123", "title": "Tweet video", "requested_downloads": [{"filepath": __file__}]}
+            raise RuntimeError("ERROR: [twitter] 123: No video could be found in this tweet")
+
+    with patch("downloader.yt_dlp.YoutubeDL", FakeYDL):
+        _root, entry, filepath = _extract_with_fallbacks(
+            lambda: {"http_headers": {}},
+            "https://x.com/user/status/123",
+            download=True,
+        )
+        assert entry["id"] == "123" and filepath == __file__
+        assert len(calls) == 2
 
 
 def main():

@@ -56,6 +56,13 @@ class ThumbnailTask(QRunnable):
             data = b"".join(chunks)
             if not data:
                 raise ValueError("Empty thumbnail response")
-            self.signals.loaded.emit(self.url, data)
+            self._emit_signal("loaded", self.url, data)
         except Exception as exc:
-            self.signals.failed.emit(self.url, str(exc))
+            self._emit_signal("failed", self.url, str(exc))
+
+    def _emit_signal(self, signal_name, *args):
+        try:
+            getattr(self.signals, signal_name).emit(*args)
+        except RuntimeError:
+            # Qt may tear down QObject receivers/signals during app shutdown.
+            pass

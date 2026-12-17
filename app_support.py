@@ -81,7 +81,21 @@ def find_js_runtime():
         candidate = directory / executable
         if candidate.is_file():
             return str(candidate)
-    return shutil.which(executable)
+
+    candidate = shutil.which(executable)
+    if candidate:
+        return candidate
+
+    extra_dirs = (
+        Path.home() / ".deno" / "bin",
+        Path.home() / ".local" / "bin",
+        *_system_media_tool_directories(),
+    )
+    for directory in extra_dirs:
+        candidate = directory / executable
+        if candidate.is_file():
+            return str(candidate)
+    return None
 
 
 def get_ffmpeg_location():

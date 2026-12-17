@@ -1,8 +1,8 @@
 import json
 import os
 
-from PyQt6.QtCore import QUrl, Qt, QTimer, QSettings, QThreadPool, pyqtSignal
-from PyQt6.QtGui import QPixmap
+from PyQt6.QtCore import QEvent, QUrl, Qt, QTimer, QSettings, QThreadPool, pyqtSignal
+from PyQt6.QtGui import QFontMetrics, QPixmap
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 from PyQt6.QtWidgets import (
@@ -17,6 +17,7 @@ class PlayerWidget(QWidget):
     """Persistent compact player with queue navigation and resume position."""
 
     mediaChanged = pyqtSignal(str, str, bool, str)
+    openPlayerRequested = pyqtSignal()
 
     def __init__(self):
         super().__init__()
@@ -43,6 +44,8 @@ class PlayerWidget(QWidget):
         self._position_dirty = False
         self._slider_is_dragging = False
         self._start_playback_after_load = None
+        self._queue_finished = False
+        self.is_auto_advancing = False
 
         self._init_ui()
         self._connect_signals()
@@ -105,6 +108,7 @@ class PlayerWidget(QWidget):
         self.art_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.art_label.setFixedSize(54, 54)
         self.art_label.setToolTip("Current media artwork")
+        self.art_label.installEventFilter(self)
         media_info.addWidget(self.art_label)
 
         text_column = QVBoxLayout()
@@ -188,11 +192,22 @@ class PlayerWidget(QWidget):
 
         self._sync_queue_buttons()
 
+    def eventFilter(self, obj, event):
+        if (
+            obj is self.art_label
+            and event.type() == QEvent.Type.MouseButtonRelease
+            and event.button() == Qt.MouseButton.LeftButton
+            and self.current_file
+        ):
+            self.openPlayerRequested.emit()
+            return True
+        return super().eventFilter(obj, event)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         width = event.size().width()
         compact = width < 900
-        self.art_label.setVisible(width >= 760)
+        self.art_label.setVisible(width >= 560)
         self.subtitle_label.setVisible(not compact)
         self.volume_label.setVisible(not compact)
         self.vol_slider.setVisible(not compact)
@@ -332,12 +347,15 @@ class PlayerWidget(QWidget):
             return
 
         track = self.queue[index]
+        self._queue_finished = False
         self.current_index = index
         self.current_file = track["path"]
         self.current_title = track["title"]
         self.current_download_id = track.get("download_id")
         self.current_thumbnail = str(track.get("thumbnail") or "")
         self._load_art(self.current_thumbnail)
+        self.art_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.art_label.setToolTip("Open media player view")
         self.is_video = self.is_video_file(self.current_file)
         self._pending_seek = max(0, int(restore_position or 0))
         self._restoring = restore_position > 0
@@ -394,6 +412,8 @@ class PlayerWidget(QWidget):
         self._start_playback_after_load = None
         self._pending_seek = None
         self._restoring = False
+        self._queue_finished = False
+        self.is_auto_advancing = False
         self.player.stop()
         self.player.setSource(QUrl())
 
@@ -405,6 +425,8 @@ class PlayerWidget(QWidget):
         self.current_thumbnail = ""
         self._art_pixmap = None
         self._set_default_art()
+        self.art_label.setCursor(Qt.CursorShape.ArrowCursor)
+        self.art_label.setToolTip("Current media artwork")
         self.is_video = False
 
         self.title_label.setText("Nothing playing yet")
@@ -557,6 +579,9 @@ class PlayerWidget(QWidget):
         self.current_thumbnail = current_record[6] or ""
         self.current_download_id = current_id
         self.is_video = self.is_video_file(self.current_file)
+        self._load_art(self.current_thumbnail)
+        self.art_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.art_label.setToolTip("Open media player view")
         self._sync_queue_buttons()
         self._save_state()
         return True
@@ -567,7 +592,13 @@ class PlayerWidget(QWidget):
     def toggle_play(self):
         if not self.current_file:
             if self.queue:
+                self._queue_finished = False
                 self._play_index(max(self.current_index, 0), start_playback=True)
+            return
+
+        if self._queue_finished and self.queue:
+            self._queue_finished = False
+            self._play_index(0, start_playback=True)
             return
 
         state = self.player.playbackState()
@@ -576,6 +607,7 @@ class PlayerWidget(QWidget):
             self._save_state()
         else:
             # QMediaPlayer.pause() preserves its current position.
+            self._queue_finished = False
             self.player.play()
             self.timer.start()
 
@@ -608,9 +640,34 @@ class PlayerWidget(QWidget):
             self._save_state()
 
         elif status == QMediaPlayer.MediaStatus.EndOfMedia:
+            if (
+                self._restoring
+                or self._pending_seek is not None
+                or self._start_playback_after_load is not None
+            ):
+                return
             self.timer.stop()
-            self._sync_play_button(self.player.playbackState())
+            next_index = self._next_playable_index(self.current_index + 1)
+            if next_index is not None:
+                self.is_auto_advancing = True
+                try:
+                    self._play_index(next_index, start_playback=True)
+                finally:
+                    self.is_auto_advancing = False
+                return
+
+            self._queue_finished = True
+            self.player.stop()
+            self._on_position_changed(0)
+            self._sync_play_button(QMediaPlayer.PlaybackState.StoppedState)
             self._save_state()
+
+    def _next_playable_index(self, start_index):
+        for index in range(max(0, start_index), len(self.queue)):
+            path = self.queue[index].get("path")
+            if path and os.path.isfile(path):
+                return index
+        return None
 
     def _on_duration_changed(self, duration):
         self.slider.setMaximum(duration)
@@ -630,6 +687,7 @@ class PlayerWidget(QWidget):
         self._save_state()
 
     def _seek(self, position):
+        self._queue_finished = False
         self.player.setPosition(position)
         self.pos_label.setText(self._fmt(position))
 
@@ -819,8 +877,9 @@ class VideoPlayerPage(QWidget):
         surface_layout.addWidget(self.preview_stack)
         root.addWidget(self.surface, 1)
 
-        self.status_label = QLabel("Choose media from Downloads, My Library or History.")
+        self.status_label = QLabel("")
         self.status_label.setObjectName("mediaViewStatus")
+        self.status_label.hide()
         root.addWidget(self.status_label)
 
         self.setStyleSheet("""
@@ -858,19 +917,18 @@ class VideoPlayerPage(QWidget):
         self._cover_pixmap = None
         self.fullscreen_button.setVisible(self.current_is_video)
         self._set_default_cover()
+        self.status_label.clear()
+        self.status_label.hide()
 
         if not self.current_path:
             self.preview_stack.setCurrentWidget(self.artwork_panel)
-            self.status_label.setText("Choose media from Downloads, My Library or History.")
             return
 
         if self.current_is_video:
             self.preview_stack.setCurrentWidget(self.video_widget)
-            self.status_label.setText("Loading video…")
             return
 
         self.preview_stack.setCurrentWidget(self.artwork_panel)
-        self.status_label.setText("Audio is playing · cover art")
         self._load_cover(self.current_thumbnail)
 
     def _set_default_cover(self):
@@ -936,7 +994,9 @@ class VideoPlayerPage(QWidget):
         self.fullscreen_button.setVisible(
             not self._fullscreen_mode and self.current_is_video
         )
-        self.status_label.setVisible(not self._fullscreen_mode)
+        self.status_label.setVisible(
+            not self._fullscreen_mode and bool(self.status_label.text().strip())
+        )
         if self._fullscreen_mode:
             self.root_layout.setContentsMargins(0, 0, 0, 0)
             self.root_layout.setSpacing(0)
@@ -957,22 +1017,20 @@ class VideoPlayerPage(QWidget):
             return
 
         from PyQt6.QtMultimedia import QMediaPlayer
-        if status == QMediaPlayer.MediaStatus.LoadingMedia:
-            self.status_label.setText("Loading video…")
-        elif status == QMediaPlayer.MediaStatus.LoadedMedia:
-            self.status_label.setText("Video ready · use Esc or double-click to exit fullscreen.")
-        elif status == QMediaPlayer.MediaStatus.BufferingMedia:
-            self.status_label.setText("Buffering video…")
-        elif status == QMediaPlayer.MediaStatus.BufferedMedia:
-            self.status_label.setText("Video ready · use Esc or double-click to exit fullscreen.")
-        elif status == QMediaPlayer.MediaStatus.EndOfMedia:
-            self.status_label.setText("Playback finished.")
-        elif status == QMediaPlayer.MediaStatus.InvalidMedia:
+        if status == QMediaPlayer.MediaStatus.InvalidMedia:
             self.preview_stack.setCurrentWidget(self.artwork_panel)
             self._load_cover(self.current_thumbnail)
             self.status_label.setText(
                 "Video format is not supported. Try an H.264 (AVC1) MP4 file."
             )
+            self.status_label.show()
+        elif status in (
+            QMediaPlayer.MediaStatus.LoadedMedia,
+            QMediaPlayer.MediaStatus.BufferedMedia,
+            QMediaPlayer.MediaStatus.EndOfMedia,
+        ):
+            self.status_label.clear()
+            self.status_label.hide()
 
     def _on_player_error(self, error, error_string):
         if not self.current_is_video:
@@ -991,4 +1049,134 @@ class VideoPlayerPage(QWidget):
         self.preview_stack.setCurrentWidget(self.artwork_panel)
         self._load_cover(self.current_thumbnail)
         self.status_label.setText(f"Playback error · {message}")
+        self.status_label.show()
+
+
+class MiniVideoSurface(QVideoWidget):
+    """Compact video surface that restores the full media player when clicked."""
+
+    clicked = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
+        self.setStyleSheet("background:#050606;")
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.pos()):
+            self.clicked.emit()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+
+class MiniVideoPlayer(QFrame):
+    """Floating bottom-right mini video player shown while browsing other tabs."""
+
+    expandRequested = pyqtSignal()
+    closeRequested = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("miniVideoPlayer")
+        self._full_title = ""
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(1, 1, 1, 1)
+        root.setSpacing(0)
+
+        header = QWidget()
+        header.setObjectName("miniVideoHeader")
+        header.setFixedHeight(32)
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(10, 4, 6, 4)
+        header_layout.setSpacing(6)
+
+        badge = QLabel("▣")
+        badge.setStyleSheet("color:#c4fb59;font-size:11px;font-weight:700;background:transparent;")
+        header_layout.addWidget(badge)
+
+        self.title_label = QLabel("Now playing")
+        self.title_label.setObjectName("miniVideoTitle")
+        self.title_label.setMinimumWidth(0)
+        header_layout.addWidget(self.title_label, 1)
+
+        self.expand_button = QPushButton("⤢")
+        self.expand_button.setObjectName("miniExpandButton")
+        self.expand_button.setFixedSize(24, 24)
+        self.expand_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.expand_button.setToolTip("Return to full video view")
+        self.expand_button.setAccessibleName("Expand mini video")
+        self.expand_button.clicked.connect(self.expandRequested.emit)
+        header_layout.addWidget(self.expand_button)
+
+        self.close_button = QPushButton("×")
+        self.close_button.setObjectName("miniCloseButton")
+        self.close_button.setFixedSize(24, 24)
+        self.close_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.close_button.setToolTip("Hide mini video")
+        self.close_button.setAccessibleName("Close mini video")
+        self.close_button.clicked.connect(self.closeRequested.emit)
+        header_layout.addWidget(self.close_button)
+
+        root.addWidget(header)
+
+        self.video_widget = MiniVideoSurface()
+        self.video_widget.setToolTip("Click to continue watching in full view")
+        self.video_widget.clicked.connect(self.expandRequested.emit)
+        root.addWidget(self.video_widget, 1)
+
+        self.setStyleSheet("""
+            QFrame#miniVideoPlayer {
+                background:#171c1b;
+                border:1px solid #3c4842;
+                border-radius:10px;
+            }
+            QWidget#miniVideoHeader {
+                background:#171c1b;
+                border-bottom:1px solid #28302c;
+                border-top-left-radius:10px;
+                border-top-right-radius:10px;
+            }
+            QLabel#miniVideoTitle {
+                color:#e8eee6;
+                font-size:11px;
+                font-weight:700;
+                background:transparent;
+            }
+            QPushButton#miniExpandButton, QPushButton#miniCloseButton {
+                background:transparent;
+                color:#aeb7b0;
+                border:0;
+                border-radius:6px;
+                padding:0;
+                font-size:13px;
+                font-weight:700;
+            }
+            QPushButton#miniExpandButton:hover {
+                background:#28312c;
+                color:#c4fb59;
+            }
+            QPushButton#miniCloseButton:hover {
+                background:#3a2524;
+                color:#f29a91;
+            }
+        """)
+
+    def set_title(self, title):
+        self._full_title = str(title or "").strip() or "Now playing"
+        self.title_label.setToolTip(self._full_title)
+        self._elide_title()
+
+    def _elide_title(self):
+        available = max(80, self.width() - 92)
+        metrics = QFontMetrics(self.title_label.font())
+        self.title_label.setText(
+            metrics.elidedText(self._full_title, Qt.TextElideMode.ElideRight, available)
+        )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._elide_title()
 

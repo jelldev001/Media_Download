@@ -3,7 +3,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QSettings, QStandardPaths
+from PyQt6.QtCore import QEvent, Qt, QSettings, QStandardPaths
 from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -14,7 +14,7 @@ from PyQt6.QtWidgets import (
 
 from downloader import Downloader, InfoFetcher, validate_single_url
 from database import Database
-from player import PlayerWidget, VideoPlayerPage
+from player import MiniVideoPlayer, PlayerWidget, VideoPlayerPage
 from search_dialog import SearchDialog
 from media_details_dialog import MediaDetailsDialog
 from playlist_dialog import PlaylistDialog
@@ -49,6 +49,8 @@ class MainWindow(QMainWindow):
         self.output_dir = self.settings.value(
             "output_dir", str(Path.home() / "Downloads" / "Velo")
         )
+        self.cookies_source = str(self.settings.value("cookies_source", "") or "")
+        self._last_cookies_index = 0
         self.active_downloaders = {}
         self.queue_status_labels = {}
         self.queue_progress_bars = {}
@@ -60,6 +62,7 @@ class MainWindow(QMainWindow):
         self.active_playlist_id = None
         self._video_fullscreen = False
         self._was_maximized_before_fullscreen = False
+        self._mini_video_dismissed = False
         self._last_content_page = 0
         self._sidebar_compact = None
         self._content_compact = None
@@ -93,6 +96,7 @@ class MainWindow(QMainWindow):
         self.video_page.backRequested.connect(self._return_to_previous_page)
         self.video_page.fullscreenRequested.connect(self._set_video_fullscreen)
         self.player.mediaChanged.connect(self._on_media_changed)
+        self.player.openPlayerRequested.connect(self._restore_video_player)
         self.escape_fullscreen_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         self.escape_fullscreen_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
         self.escape_fullscreen_shortcut.activated.connect(self._exit_video_fullscreen)
@@ -103,6 +107,10 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self._build_library_tab())    # 1 My library
         self.pages.addWidget(self._build_history_tab())    # 2 History
         self.pages.addWidget(self.video_page)               # 3 Video Player
+        self.mini_video = MiniVideoPlayer(self.pages)
+        self.mini_video.hide()
+        self.mini_video.expandRequested.connect(self._restore_video_player)
+        self.mini_video.closeRequested.connect(self._dismiss_mini_video)
         content.addWidget(self.pages, 1)
 
         content.addWidget(self.player)
@@ -259,6 +267,22 @@ class MainWindow(QMainWindow):
             self.library_table.setColumnHidden(3, width < 1020)
         if hasattr(self, "history_table"):
             self.history_table.setColumnHidden(2, width < 960)
+        self._position_mini_video()
+        if hasattr(self, "mini_video") and self.mini_video.isVisible():
+            self.mini_video.raise_()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if (
+            event.type() == QEvent.Type.WindowStateChange
+            and self._video_fullscreen
+            and not self.isFullScreen()
+        ):
+            self._video_fullscreen = False
+            self.video_page.set_fullscreen_mode(False)
+            self.sidebar.show()
+            self.player.show()
+            self._sync_mini_video_player()
 
     def _navigate(self, index):
         if index in (0, 1, 2):
@@ -266,9 +290,54 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentIndex(index)
         for item_index, button in self.nav_buttons.items():
             button.setChecked(item_index == index)
+        self._sync_mini_video_player()
 
     def _return_to_previous_page(self):
         self._navigate(self._last_content_page)
+
+    def _restore_video_player(self):
+        if not self.player.current_file:
+            return
+        self._mini_video_dismissed = False
+        self._navigate(3)
+
+    def _dismiss_mini_video(self):
+        self._mini_video_dismissed = True
+        self._sync_mini_video_player()
+
+    def _position_mini_video(self):
+        if not hasattr(self, "mini_video") or not hasattr(self, "pages"):
+            return
+        area = self.pages.rect()
+        width = 272 if area.width() < 780 else 320
+        height = int(round(width * 9 / 16)) + 32
+        x = max(12, area.width() - width - 18)
+        y = max(12, area.height() - height - 16)
+        self.mini_video.setGeometry(x, y, width, height)
+
+    def _sync_mini_video_player(self):
+        if not hasattr(self, "mini_video"):
+            return
+        should_show_mini = (
+            bool(self.player.current_file)
+            and bool(self.player.is_video)
+            and self.pages.currentIndex() != 3
+            and not self._video_fullscreen
+            and not self._mini_video_dismissed
+        )
+        if should_show_mini:
+            self.mini_video.set_title(self.player.current_title)
+            if self.player.player.videoOutput() is not self.mini_video.video_widget:
+                self.player.player.setVideoOutput(self.mini_video.video_widget)
+            self._position_mini_video()
+            self.mini_video.show()
+            self.mini_video.raise_()
+            return
+
+        if self.mini_video.isVisible():
+            self.mini_video.hide()
+        if self.player.player.videoOutput() is not self.video_page.video_widget:
+            self.player.player.setVideoOutput(self.video_page.video_widget)
 
     def _set_video_fullscreen(self, enabled):
         enabled = bool(enabled and self.video_page.current_is_video)
@@ -277,10 +346,11 @@ class MainWindow(QMainWindow):
 
         if enabled:
             self._was_maximized_before_fullscreen = self.isMaximized()
+            self._video_fullscreen = True
+            self._sync_mini_video_player()
             self.sidebar.hide()
             self.player.hide()
             self.video_page.set_fullscreen_mode(True)
-            self._video_fullscreen = True
             self.showFullScreen()
             self.video_page.video_widget.setFocus(Qt.FocusReason.OtherFocusReason)
             return
@@ -292,6 +362,7 @@ class MainWindow(QMainWindow):
         self.player.show()
         if self._was_maximized_before_fullscreen:
             self.showMaximized()
+        self._sync_mini_video_player()
         self.video_page.video_widget.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _exit_video_fullscreen(self):
@@ -301,9 +372,17 @@ class MainWindow(QMainWindow):
     def _on_media_changed(self, path, title, is_video, thumbnail):
         self.video_page.set_media(path, title, is_video, thumbnail)
         if path:
-            self._navigate(3)
+            if not self.player.is_auto_advancing:
+                self._mini_video_dismissed = False
+                self._navigate(3)
+            else:
+                self._sync_mini_video_player()
         elif self.pages.currentIndex() == 3:
+            self._mini_video_dismissed = False
             self._navigate(self._last_content_page)
+        else:
+            self._mini_video_dismissed = False
+            self._sync_mini_video_player()
 
 
     def _build_download_tab(self):
@@ -374,6 +453,19 @@ class MainWindow(QMainWindow):
         self.quality_combo.addItems(["Best", "1080p", "720p", "480p", "360p"])
         self.quality_combo.setFixedWidth(105)
         options_row.addWidget(self.quality_combo)
+
+        cookies_label = QLabel("Cookies")
+        cookies_label.setObjectName("fieldLabel")
+        options_row.addWidget(cookies_label)
+
+        self.cookies_combo = QComboBox()
+        self.cookies_combo.setFixedWidth(140)
+        self.cookies_combo.setToolTip(
+            "Optional browser or cookies.txt authentication for X, Facebook, Instagram, Snapchat, etc."
+        )
+        self._populate_cookies_combo()
+        self.cookies_combo.currentIndexChanged.connect(self._on_cookies_changed)
+        options_row.addWidget(self.cookies_combo)
 
         options_row.addStretch()
 
@@ -483,13 +575,66 @@ class MainWindow(QMainWindow):
         self.quality_combo.setCurrentText("Best" if selected_quality == "best" else f"{selected_quality}p")
         self._navigate(0)
 
+    def _populate_cookies_combo(self):
+        self.cookies_combo.blockSignals(True)
+        self.cookies_combo.clear()
+        presets = [
+            ("No cookies", ""),
+            ("Chrome", "browser:chrome"),
+            ("Firefox", "browser:firefox"),
+            ("Edge", "browser:edge"),
+            ("Brave", "browser:brave"),
+            ("Safari (Full Disk Access)", "browser:safari"),
+        ]
+        for label, value in presets:
+            self.cookies_combo.addItem(label, value)
+
+        if self.cookies_source and not self.cookies_source.startswith("browser:"):
+            file_name = Path(self.cookies_source).name
+            self.cookies_combo.addItem(f"File: {file_name}", self.cookies_source)
+
+        self.cookies_combo.addItem("cookies.txt…", "__file__")
+        index = self.cookies_combo.findData(self.cookies_source)
+        if index < 0:
+            index = 0
+            self.cookies_source = ""
+        self.cookies_combo.setCurrentIndex(index)
+        self._last_cookies_index = index
+        self.cookies_combo.blockSignals(False)
+
+    def _on_cookies_changed(self, index):
+        value = self.cookies_combo.itemData(index)
+        if value == "__file__":
+            selected_file, _ = QFileDialog.getOpenFileName(
+                self,
+                "Choose Netscape cookies.txt file",
+                str(Path.home()),
+                "Cookies files (*.txt);;All files (*)",
+            )
+            if not selected_file:
+                self.cookies_combo.blockSignals(True)
+                self.cookies_combo.setCurrentIndex(self._last_cookies_index)
+                self.cookies_combo.blockSignals(False)
+                return
+            self.cookies_source = selected_file
+            self.settings.setValue("cookies_source", self.cookies_source)
+            self._populate_cookies_combo()
+            return
+
+        self.cookies_source = str(value or "")
+        self._last_cookies_index = index
+        self.settings.setValue("cookies_source", self.cookies_source)
+
+    def _current_cookies(self):
+        return self.cookies_source or None
+
     def fetch_info(self):
         url = self._validated_url()
         if not url:
             return
         self.btn_fetch_info.setEnabled(False)
         self.btn_fetch_info.setText("Analyzing…")
-        self.fetcher = InfoFetcher(url)
+        self.fetcher = InfoFetcher(url, cookies=self._current_cookies())
         self.fetcher.finished.connect(self._show_info)
         self.fetcher.error.connect(self._on_info_error)
         self.fetcher.start()
@@ -566,7 +711,9 @@ class MainWindow(QMainWindow):
         self.queue_status_labels[url] = status_label
         self.queue_progress_bars[url] = progress
 
-        downloader = Downloader(url, output_dir, fmt=fmt, quality=quality)
+        downloader = Downloader(
+            url, output_dir, fmt=fmt, quality=quality, cookies=self._current_cookies()
+        )
         downloader.status_changed.connect(self._on_status_changed)
         downloader.progress.connect(self._on_progress)
         downloader.finished_ok.connect(self._on_finished)
@@ -680,6 +827,7 @@ class MainWindow(QMainWindow):
             self.queue_table.setCellWidget(row, 5, play_button)
 
             self._load_history()
+            self._update_storage_card()
 
         self._update_queue_count()
 
@@ -696,7 +844,7 @@ class MainWindow(QMainWindow):
         self.btn_download.setText("＋  Download")
         status = self.queue_status_labels.get(url)
         if status:
-            status.setText("Failed · check details")
+            status.setText("Failed · click ! for details")
             status.setToolTip(error)
             status.setStyleSheet("color:#e28c84;font-size:10px;")
         bar = self.queue_progress_bars.get(url)
@@ -704,6 +852,18 @@ class MainWindow(QMainWindow):
             bar.setRange(0, 100)
             bar.setValue(0)
             bar.setStyleSheet("QProgressBar::chunk { background:#d66d65; border-radius:2px; }")
+        row = self._find_row_by_url(url)
+        if row >= 0:
+            details_button = QPushButton("!")
+            details_button.setObjectName("quietButton")
+            details_button.setToolTip("View download error details")
+            details_button.setFixedWidth(42)
+            details_button.setStyleSheet("color:#f29a91;font-weight:800;")
+            details_button.clicked.connect(
+                lambda checked=False, message=error:
+                QMessageBox.warning(self, "Download failed", message)
+            )
+            self.queue_table.setCellWidget(row, 5, details_button)
         self._update_queue_count()
 
     # ------------------------------------------------------------------
@@ -985,7 +1145,7 @@ class MainWindow(QMainWindow):
             self._media_type(record[5], record[3]).lower()
             for record in selected
         }
-        if len(media_types) != 1:
+        if len(media_types) != 1 or next(iter(media_types)) not in {"audio", "video"}:
             QMessageBox.warning(
                 self,
                 "Keep playlists separate",
@@ -1017,6 +1177,10 @@ class MainWindow(QMainWindow):
             if self.db.add_to_playlist(playlist_id, record[0])
         )
         if added:
+            for row in range(self.library_table.rowCount()):
+                check_item = self.library_table.item(row, 0)
+                if check_item:
+                    check_item.setCheckState(Qt.CheckState.Unchecked)
             QMessageBox.information(
                 self,
                 "Playlist updated",

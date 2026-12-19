@@ -142,7 +142,7 @@ uv run --locked python scripts/build_app.py
 | Windows | Setup EXE | x64 |
 | Linux | DEB and portable TAR.GZ | x64; DEB targets Debian/Ubuntu |
 
-GitHub Actions builds these packages on native OS runners and stores CI artifacts for 30 days. Push the version tag `v0.1.0` to publish all platform installers as GitHub Release assets. Run the **Build Velo installers** workflow from the Actions tab to build a branch manually.
+GitHub Actions builds these packages on native OS runners and stores CI artifacts for 30 days. The `v0.1.0` GitHub Release is published automatically after all four platform builds pass. Run the **Build Velo installers** workflow from the Actions tab to build a branch manually.
 
 ## Hardware and runtime requirements
 

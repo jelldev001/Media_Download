@@ -1,9 +1,11 @@
+# ข้อมูลหลักของโปรเจกต์และข้อกำหนดสำหรับ Python และแพ็กเกจที่ต้องใช้
 [project]
 name = "velo-media-downloader"
 version = "0.1.0"
 description = "A cross-platform desktop media downloader built with PyQt6 and yt-dlp."
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
+# Runtime Dependencies ที่จำเป็นต่อการใช้งานแอป
 dependencies = [
     "certifi==2026.11.20",
     "charset-normalizer==3.5.3",
@@ -17,7 +19,9 @@ dependencies = [
     "imageio-ffmpeg==0.8.2",
 ]
 
+# กลุ่ม Dependency เพิ่มเติมที่ใช้เฉพาะกระบวนการพัฒนาและ Build
 [dependency-groups]
+# เครื่องมือสำหรับแพ็กโปรแกรมและเตรียมไฟล์ทรัพยากร
 build = [
     "pyinstaller==6.22.3",
     "Pillow==12.3.0",

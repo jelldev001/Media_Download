@@ -1,3 +1,4 @@
+# โมดูลวิเคราะห์ ค้นหา และดาวน์โหลดสื่อด้วย yt-dlp ผ่าน QThread
 import html
 import http.cookiejar
 import os
@@ -11,6 +12,7 @@ from app_support import get_ffmpeg_location
 from PyQt6.QtCore import QThread, pyqtSignal
 
 
+# กำหนด HTTP Header เริ่มต้นสำหรับการเรียกหน้าเว็บ
 DEFAULT_HTTP_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -21,6 +23,7 @@ DEFAULT_HTTP_HEADERS = {
 }
 
 
+# แปลงการตั้งค่า Cookies ของผู้ใช้เป็นตัวเลือกที่ yt-dlp เข้าใจ
 def _apply_cookie_option(ydl_opts, cookies):
     """Apply either a cookies.txt path or a browser cookie profile to yt-dlp."""
     if not cookies:
@@ -41,6 +44,7 @@ def _apply_cookie_option(ydl_opts, cookies):
         ydl_opts["cookiefile"] = value
 
 
+# สร้างตัวเลือกพื้นฐานของ yt-dlp ที่ใช้ร่วมกันระหว่างงานต่าง ๆ
 def _build_base_ydl_opts(cookies=None):
     opts = {
         "quiet": True,
@@ -57,6 +61,7 @@ def _build_base_ydl_opts(cookies=None):
     return opts
 
 
+# เลือกข้อมูลรายการสื่อแรกจากผลลัพธ์ที่อาจเป็น Playlist หรือรายการซ้อนกัน
 def _first_media_entry(info):
     """Unwrap playlist/carousel containers from extractors like X, IG, or generic embeds."""
     current = info
@@ -68,6 +73,7 @@ def _first_media_entry(info):
     return current
 
 
+# กำหนดโดเมน Embed ที่ไม่ควรนำมาใช้เป็นแหล่งสื่อโดยตรง
 IGNORED_EMBED_HOSTS = (
     "doubleclick.net",
     "googlesyndication.com",
@@ -82,18 +88,22 @@ IGNORED_EMBED_HOSTS = (
     "platform.x.com",
     "disqus.com",
 )
+# จำกัดขนาด HTML ที่จะอ่านในกระบวนการค้นหาลิงก์สำรอง
 MAX_FALLBACK_HTML_BYTES = 2 * 1024 * 1024
+# รวบรวมโดเมน X หรือ Twitter ที่ใช้ตรวจสอบและเลือกวิธีดึงข้อมูล
 TWITTER_HOSTS = {
     "x.com", "www.x.com", "twitter.com", "www.twitter.com",
     "mobile.twitter.com", "fxtwitter.com", "vxtwitter.com",
 }
 
 
+# ตรวจสอบว่า URL เป็นโดเมนของ X หรือ Twitter หรือไม่
 def _is_twitter_url(url):
     host = urlsplit(str(url or "")).netloc.lower().split(":", 1)[0]
     return host in TWITTER_HOSTS
 
 
+# ปรับ URL ที่ดึงได้จากหน้าเว็บให้เป็นลิงก์สมบูรณ์
 def _clean_extracted_url(page_url, raw_url):
     text = html.unescape(str(raw_url or "").strip()).replace("\\/", "/")
     if not text or text.startswith(("data:", "javascript:", "about:", "#")):
@@ -108,6 +118,7 @@ def _clean_extracted_url(page_url, raw_url):
     return resolved
 
 
+# ดึงชื่อเรื่องจาก HTML เพื่อใช้เป็นชื่อสำรองของรายการสื่อ
 def _extract_html_title(html_text):
     meta_match = re.search(
         r'<meta\b[^>]+(?:property|name)\s*=\s*["\']og:title["\'][^>]+content\s*=\s*["\']([^"\']+)["\']',
@@ -122,6 +133,7 @@ def _extract_html_title(html_text):
     return ""
 
 
+# ค้นหาลิงก์สื่อที่อาจฝังอยู่ใน HTML ของหน้าเว็บ
 def _extract_html_candidates(page_url, html_text):
     """Discover direct media streams and embed iframe URLs inside a webpage."""
     normalized_html = str(html_text or "").replace("\\/", "/")
@@ -146,6 +158,7 @@ def _extract_html_candidates(page_url, html_text):
     return candidates
 
 
+# ตรวจสอบว่าหน้า HTML มีสัญญาณการบล็อกหรือระบบป้องกันบอตหรือไม่
 def _is_anti_bot_html(html_text, status_code=200):
     lowered = str(html_text or "").lower()
     markers = (
@@ -162,6 +175,7 @@ def _is_anti_bot_html(html_text, status_code=200):
     return status_code in (403, 429, 503) and "cloudflare" in lowered
 
 
+# เรียกหน้าเว็บพร้อม Header และ Cookies เพื่ออ่าน HTML สำหรับการดึงข้อมูลสำรอง
 def _fetch_webpage_html(url, cookiefile=None):
     headers = dict(DEFAULT_HTTP_HEADERS)
     headers["Referer"] = url
@@ -200,6 +214,7 @@ def _fetch_webpage_html(url, cookiefile=None):
     return body
 
 
+# ลองวิธีดึงข้อมูลหลายแบบตามลำดับเมื่อวิธีหลักไม่สำเร็จ
 def _extract_with_fallbacks(
     build_opts,
     url,
@@ -215,6 +230,7 @@ def _extract_with_fallbacks(
         visited = set()
     visited.add(url)
 
+    # เรียก yt-dlp หนึ่งรอบด้วย URL และตัวเลือกเฉพาะของวิธีดึงข้อมูลนั้น
     def run_once(target_url, extra_opts=None, req_referer=None):
         opts = build_opts()
         if req_referer:
@@ -298,6 +314,7 @@ def _extract_with_fallbacks(
         raise
 
 
+# แปลงข้อผิดพลาดจาก yt-dlp ให้เป็นข้อความที่ผู้ใช้เข้าใจได้ง่ายขึ้น
 def _format_yt_dlp_error(exc):
     message = str(exc or "").strip() or "Download failed."
     lowered = message.lower()
@@ -318,19 +335,23 @@ def _format_yt_dlp_error(exc):
     return message
 
 
+# Worker สำหรับดึง Metadata ของ URL แยกจาก UI เพื่อให้หน้าต่างยังตอบสนองได้
 class InfoFetcher(QThread):
     """Fetch URL metadata without downloading media."""
 
     finished = pyqtSignal(dict)
     error = pyqtSignal(str)
 
+    # เก็บ URL และการตั้งค่าเริ่มต้น พร้อมเตรียมสัญญาณส่งผลลัพธ์จาก Worker
     def __init__(self, url, cookies=None):
         super().__init__()
         self.url = url
         self.cookies = cookies
 
+    # ทำงานเบื้องหลังและส่งผลลัพธ์หรือข้อผิดพลาดกลับผ่าน Qt Signal
     def run(self):
         try:
+            # สร้างตัวเลือก yt-dlp สำหรับงานปัจจุบัน รวมถึง Cookies และ FFmpeg
             def build_opts():
                 opts = _build_base_ydl_opts(self.cookies)
                 opts["skip_download"] = True
@@ -344,6 +365,7 @@ class InfoFetcher(QThread):
             self.error.emit(_format_yt_dlp_error(exc))
 
 
+# Worker สำหรับดาวน์โหลดสื่อ ติดตามความคืบหน้า และส่งผลลัพธ์กลับไปยังหน้าต่างหลัก
 class Downloader(QThread):
     """Download one source URL and report extraction, transfer and processing stages."""
 
@@ -352,6 +374,7 @@ class Downloader(QThread):
     finished_ok = pyqtSignal(str, str, str, dict)  # url, path, title, metadata
     failed = pyqtSignal(str, str)                # url, error
 
+    # เก็บ URL และการตั้งค่าเริ่มต้น พร้อมเตรียมสัญญาณส่งผลลัพธ์จาก Worker
     def __init__(self, url, output_dir, fmt="mp4", quality="best", cookies=None):
         super().__init__()
         self.url = url
@@ -361,6 +384,7 @@ class Downloader(QThread):
         self.cookies = cookies
         self._title = ""
 
+    # สร้างตัวเลือกรูปแบบและคุณภาพไฟล์ที่ต้องการดาวน์โหลด
     def _build_format(self, _info=None):
         """Choose a format string that matches the requested output type."""
         if self.fmt == "mp3":
@@ -381,6 +405,7 @@ class Downloader(QThread):
             f"best[height<={q}][ext=mp4]/best[height<={q}]/best"
         )
 
+    # รับข้อมูลความคืบหน้าจาก yt-dlp แล้วส่งสถานะไปยังหน้าจอ
     def _progress_hook(self, data):
         state = data.get("status")
         if state == "downloading":
@@ -415,6 +440,7 @@ class Downloader(QThread):
         elif state == "error":
             self.status_changed.emit(self.url, "Download error · stopping…")
 
+    # ติดตามขั้นตอนหลังดาวน์โหลด เช่น การรวมไฟล์หรือแปลงเสียง
     def _postprocessor_hook(self, data):
         status = data.get("status")
         processor = str(data.get("postprocessor") or "").lower()
@@ -429,6 +455,7 @@ class Downloader(QThread):
         elif status == "finished":
             self.status_changed.emit(self.url, "Finalizing file…")
 
+    # เลือก Metadata ที่จำเป็นสำหรับบันทึกและแสดงรายละเอียดสื่อ
     @staticmethod
     def _metadata_from(info):
         keys = (
@@ -438,6 +465,7 @@ class Downloader(QThread):
         )
         return {key: info.get(key) for key in keys if info.get(key) is not None}
 
+    # ค้นหาไฟล์ผลลัพธ์จริงหลัง yt-dlp ดาวน์โหลดหรือประมวลผลเสร็จ
     @staticmethod
     def _resolve_downloaded_file(ydl, root_info, entry_info, fmt):
         for container in (entry_info, root_info):
@@ -466,12 +494,14 @@ class Downloader(QThread):
                 return candidate
         return filename
 
+    # ทำงานเบื้องหลังและส่งผลลัพธ์หรือข้อผิดพลาดกลับผ่าน Qt Signal
     def run(self):
         try:
             os.makedirs(self.output_dir, exist_ok=True)
             outtmpl = os.path.join(self.output_dir, "%(title,id)s.%(ext)s")
 
             self.status_changed.emit(self.url, "Connecting to source…")
+            # สร้างตัวเลือก yt-dlp สำหรับงานปัจจุบัน รวมถึง Cookies และ FFmpeg
             def build_opts():
                 opts = _build_base_ydl_opts(self.cookies)
                 opts.update({
@@ -520,17 +550,20 @@ class Downloader(QThread):
             self.failed.emit(self.url, _format_yt_dlp_error(exc))
 
 
+# Worker สำหรับค้นหาสื่อและส่งรายการผลลัพธ์กลับไปแสดงในหน้าค้นหา
 class SearchWorker(QThread):
     """Search YouTube and return video metadata including thumbnail URLs."""
 
     finished = pyqtSignal(list)
     error = pyqtSignal(str)
 
+    # เก็บ URL และการตั้งค่าเริ่มต้น พร้อมเตรียมสัญญาณส่งผลลัพธ์จาก Worker
     def __init__(self, query, max_results=20):
         super().__init__()
         self.query = query
         self.max_results = max_results
 
+    # ทำงานเบื้องหลังและส่งผลลัพธ์หรือข้อผิดพลาดกลับผ่าน Qt Signal
     def run(self):
         try:
             ydl_opts = {
@@ -587,6 +620,7 @@ class SearchWorker(QThread):
             self.error.emit(str(exc))
 
 
+# ตรวจสอบ URL ที่ป้อนว่าเป็นลิงก์เดี่ยวที่มีรูปแบบถูกต้องก่อนเริ่มงาน
 def validate_single_url(value):
     """Validate one HTTP(S) media URL; reject pasted URL batches."""
     url = str(value or "").strip()

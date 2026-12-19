@@ -1,3 +1,4 @@
+# สคริปต์ตรวจสอบเวอร์ชัน Python Dependency และเครื่องมือ Runtime ที่โปรเจกต์กำหนด
 """Verify the pinned Velo Python, package, FFmpeg, and Deno runtime versions."""
 from __future__ import annotations
 
@@ -9,23 +10,28 @@ import sys
 import tomllib
 from pathlib import Path
 
+# ระบุตำแหน่งรากของโปรเจกต์เพื่ออ่านไฟล์ตั้งค่าและโมดูลหลัก
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from app_support import find_js_runtime, get_ffmpeg_location
 
 
+# กำหนดเวอร์ชัน Deno ที่ Build และ Runtime ต้องใช้ให้ตรงกัน
 EXPECTED_DENO = "2.9.9"
+# เตรียม Pattern สำหรับแยกชื่อแพ็กเกจและเวอร์ชันจากข้อกำหนด Dependency
 PACKAGE_SPEC_RE = re.compile(
     r"^([A-Za-z0-9_.-]+)(?:\[[^\]]+\])?==([^;\s]+)$"
 )
 
 
+# อ่าน pyproject.toml เพื่อใช้เป็นแหล่งอ้างอิงเวอร์ชัน Python และ Dependency
 def read_project_config() -> dict:
     with (PROJECT_ROOT / "pyproject.toml").open("rb") as project_file:
         return tomllib.load(project_file)
 
 
+# อ่านเวอร์ชัน Python ที่โปรเจกต์กำหนดไว้จากไฟล์ .python-version
 def expected_python_version() -> tuple[int, int, int]:
     version_text = (PROJECT_ROOT / ".python-version").read_text(encoding="utf-8").strip()
     try:
@@ -39,6 +45,7 @@ def expected_python_version() -> tuple[int, int, int]:
     return parts
 
 
+# รวบรวมเวอร์ชันแพ็กเกจที่ต้องติดตั้งให้ตรงกับค่าที่ Pin ไว้
 def expected_package_versions(config: dict) -> dict[str, str]:
     project = config.get("project", {})
     groups = config.get("dependency-groups", {})
@@ -57,6 +64,7 @@ def expected_package_versions(config: dict) -> dict[str, str]:
     return expected
 
 
+# ตรวจสอบ Python, Packages, FFmpeg และ Deno พร้อมรายงานความแตกต่างของสภาพแวดล้อม
 def main() -> int:
     errors: list[str] = []
     config = read_project_config()

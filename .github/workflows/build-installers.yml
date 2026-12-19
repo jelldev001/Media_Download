@@ -1,5 +1,6 @@
 name: Build Velo installers
 
+# กำหนดเหตุการณ์ที่ทำให้ Workflow Build และตรวจสอบ Installer ทำงาน
 on:
   push:
     branches: [main]
@@ -8,12 +9,16 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# จำกัดสิทธิ์ของ Workflow ให้เท่าที่แต่ละ Job ต้องใช้
 permissions:
   contents: read
 
+# แบ่งขั้นตอนการทำงานออกเป็น Job สำหรับ Build และ Publish Release
 jobs:
+# Build Installer แยกตามระบบปฏิบัติการและสถาปัตยกรรม
   build:
     name: Build ${{ matrix.label }}
+# ใช้ Matrix เพื่อรันการ Build ของแต่ละแพลตฟอร์มแยกจากกัน
     strategy:
       fail-fast: false
       matrix:
@@ -49,6 +54,7 @@ jobs:
       VELO_VERSION: "0.1.0"
       DENO_VERSION: "2.9.9"
 
+# ขั้นตอนติดตั้งเครื่องมือ ตรวจสอบ ทดสอบ และแพ็กโปรแกรม
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -218,6 +224,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+# เผยแพร่ไฟล์ติดตั้งเมื่อ Build ทุกแพลตฟอร์มผ่านและเข้าเงื่อนไข Release
   release:
     name: Publish GitHub Release
     # Publish on a version tag, or on the explicitly marked main-branch release commit.

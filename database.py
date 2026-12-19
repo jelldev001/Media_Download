@@ -1,31 +1,38 @@
+# โมดูลฐานข้อมูล SQLite สำหรับประวัติ คลังสื่อ และ Playlist
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
 
+# กำหนดนามสกุลไฟล์ที่ถือว่าเป็นสื่อประเภทเสียง
 AUDIO_EXTENSIONS = {
     ".mp3", ".m4a", ".m4b", ".m4p", ".flac", ".wav", ".aac",
     ".ogg", ".opus", ".wma", ".aiff", ".alac",
 }
+# กำหนดนามสกุลไฟล์ที่ถือว่าเป็นสื่อประเภทวิดีโอ
 VIDEO_EXTENSIONS = {
     ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".mpeg",
     ".mpg", ".m2ts", ".mts", ".ts", ".3gp", ".wmv", ".flv",
     ".ogv", ".vob",
 }
+# กำหนดลำดับคอลัมน์ที่ใช้ประกอบผลลัพธ์การอ่านข้อมูลดาวน์โหลด
 DOWNLOAD_COLUMNS = (
     "id, url, title, format_type, quality, file_path, thumbnail, "
     "duration, status, created_at"
 )
 
 
+# จัดการการเชื่อมต่อ SQLite โครงสร้างตาราง ประวัติ คลังสื่อ และ Playlist ทั้งหมดของ Velo
 class Database:
     """SQLite storage for download history, local library records and playlists."""
 
+    # กำหนดตำแหน่งฐานข้อมูลและเตรียมตารางที่จำเป็นเมื่อเริ่มต้นใช้งาน
     def __init__(self, db_path="history.db"):
         self.db_path = db_path
         self._init_db()
 
+    # เปิดการเชื่อมต่อฐานข้อมูลและจัดการ Commit หรือ Rollback อย่างปลอดภัย
     @contextmanager
     def _connection(self):
         """Open one SQLite transaction and always release the file handle."""
@@ -39,6 +46,7 @@ class Database:
         finally:
             connection.close()
 
+    # จำแนกประเภทสื่อจากรูปแบบไฟล์และนามสกุลของไฟล์
     @staticmethod
     def media_type_for(format_type="", file_path=""):
         extension = Path(str(file_path or "")).suffix.lower()
@@ -51,6 +59,7 @@ class Database:
             return "audio"
         return "audio"
 
+    # สร้างตาราง ดัชนี และโครงสร้างฐานข้อมูลที่แอปต้องใช้
     def _init_db(self):
         with self._connection() as conn:
             c = conn.cursor()
@@ -107,6 +116,7 @@ class Database:
                 )
                 self._migrate_legacy_playlists(c)
 
+    # ปรับข้อมูล Playlist จากโครงสร้างเก่าให้เข้ากับรูปแบบปัจจุบัน
     def _migrate_legacy_playlists(self, cursor):
         """Split legacy mixed playlists so audio and video never share a list."""
         playlists = cursor.execute(
@@ -160,6 +170,7 @@ class Database:
                     (playlist_id,),
                 )
 
+    # บันทึกข้อมูลการดาวน์โหลดและไฟล์สื่อหนึ่งรายการลงฐานข้อมูล
     def add_download(self, url, title, fmt, quality, file_path, thumbnail, duration, status="completed"):
         with self._connection() as conn:
             cursor = conn.cursor()
@@ -175,6 +186,7 @@ class Database:
             )
             return cursor.lastrowid
 
+    # อ่านรายการดาวน์โหลดตามเงื่อนไข SQL และเรียงลำดับผลลัพธ์
     def _get_download_rows(self, where="", params=()):
         with self._connection() as conn:
             query = f"SELECT {DOWNLOAD_COLUMNS} FROM downloads"
@@ -183,18 +195,22 @@ class Database:
             query += " ORDER BY created_at DESC"
             return conn.execute(query, params).fetchall()
 
+    # ดึงรายการดาวน์โหลดทั้งหมดที่เก็บอยู่ในฐานข้อมูล
     def get_all_downloads(self):
         """Return every record, including entries hidden from Download History."""
         return self._get_download_rows()
 
+    # ดึงรายการที่ยังแสดงอยู่ในหน้า Download History
     def get_history_downloads(self):
         """Return entries still visible in Download History."""
         return self._get_download_rows("history_hidden=0")
 
+    # ดึงรายการสื่อที่มีไฟล์พร้อมใช้งานใน My Library
     def get_library_downloads(self):
         """Return completed media records independently of history visibility."""
         return self._get_download_rows("status='completed' AND file_path IS NOT NULL AND file_path != ''")
 
+    # ซ่อนรายการเดียวจาก History โดยไม่ลบไฟล์สื่อออกจากคลัง
     def hide_download_from_history(self, download_id):
         """Hide a history row without deleting its media or playlist relationships."""
         with self._connection() as conn:
@@ -204,12 +220,14 @@ class Database:
             )
             return cursor.rowcount > 0
 
+    # ซ่อนรายการ History ทั้งหมดโดยเก็บไฟล์และข้อมูลคลังสื่อไว้
     def hide_all_history(self):
         """Clear the visible history while retaining local library media and playlists."""
         with self._connection() as conn:
             cursor = conn.execute("UPDATE downloads SET history_hidden=1")
             return cursor.rowcount
 
+    # อัปเดตภาพตัวอย่างของรายการสื่อ
     def update_thumbnail(self, download_id, thumbnail):
         with self._connection() as conn:
             conn.execute(
@@ -217,12 +235,14 @@ class Database:
                 (thumbnail, download_id),
             )
 
+    # ลบข้อมูลรายการดาวน์โหลดและความสัมพันธ์ที่เกี่ยวข้องในฐานข้อมูล
     def delete_download(self, download_id):
         """Permanently remove a library record and its playlist links."""
         with self._connection() as conn:
             conn.execute("DELETE FROM playlist_items WHERE download_id=?", (download_id,))
             conn.execute("DELETE FROM downloads WHERE id=?", (download_id,))
 
+    # ลบข้อมูลการดาวน์โหลดทั้งหมดตามขอบเขตของฐานข้อมูล
     def delete_all_downloads(self):
         """Permanently remove all library records and their playlist links."""
         with self._connection() as conn:
@@ -231,6 +251,7 @@ class Database:
 
     # --- Playlists ---
 
+    # สร้าง Playlist ใหม่และกำหนดว่าเป็น Playlist สำหรับเสียงหรือวิดีโอ
     def create_playlist(self, name, media_type="audio"):
         name = str(name or "").strip()
         media_type = str(media_type or "").strip().lower()
@@ -246,6 +267,7 @@ class Database:
             except sqlite3.IntegrityError:
                 return None
 
+    # ดึงรายการ Playlist ทั้งหมด หรือกรองตามประเภทสื่อ
     def get_playlists(self, media_type=None):
         with self._connection() as conn:
             if media_type in {"audio", "video"}:
@@ -260,6 +282,7 @@ class Database:
                    FROM playlists ORDER BY created_at DESC"""
             ).fetchall()
 
+    # ค้นหา Playlist ด้วยรหัสประจำรายการ
     def get_playlist(self, playlist_id):
         with self._connection() as conn:
             return conn.execute(
@@ -267,6 +290,7 @@ class Database:
                 (playlist_id,),
             ).fetchone()
 
+    # เพิ่มรายการสื่อเข้า Playlist และป้องกันการเพิ่มซ้ำหรือชนิดสื่อไม่ตรงกัน
     def add_to_playlist(self, playlist_id, download_id):
         """Add one record only when its audio/video type matches the playlist."""
         with self._connection() as conn:
@@ -301,6 +325,7 @@ class Database:
             )
             return True
 
+    # ดึงรายการดาวน์โหลดที่เชื่อมอยู่กับ Playlist ที่ระบุ
     def get_playlist_items(self, playlist_id):
         with self._connection() as conn:
             return conn.execute(
@@ -312,6 +337,7 @@ class Database:
                 (playlist_id,),
             ).fetchall()
 
+    # ลบ Playlist และข้อมูลความสัมพันธ์ของรายการภายใน Playlist
     def delete_playlist(self, playlist_id):
         with self._connection() as conn:
             conn.execute("DELETE FROM playlist_items WHERE playlist_id=?", (playlist_id,))

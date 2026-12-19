@@ -1,3 +1,4 @@
+# โมดูลหน้าต่างค้นหาสื่อและแสดงภาพตัวอย่างของผลการค้นหา
 from PyQt6.QtCore import Qt, QSize, QThreadPool
 from PyQt6.QtGui import QIcon, QPixmap, QColor
 from PyQt6.QtWidgets import (
@@ -9,9 +10,11 @@ from downloader import SearchWorker
 from thumbnail_loader import ThumbnailTask
 
 
+# หน้าต่างค้นหาสื่อ แสดงผลลัพธ์พร้อมภาพตัวอย่าง และให้ผู้ใช้เลือกรายการไปดาวน์โหลด
 class SearchDialog(QDialog):
     """Search YouTube and display thumbnail previews with source URLs."""
 
+    # เตรียมสถานะหน้าค้นหา Worker และ Thread Pool สำหรับโหลดภาพตัวอย่าง
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Discover media")
@@ -23,6 +26,7 @@ class SearchDialog(QDialog):
         self._items_by_thumbnail = {}
         self._init_ui()
 
+    # สร้างช่องค้นหา ตัวเลือกจำนวนผลลัพธ์ และรายการแสดงสื่อ
     def _init_ui(self):
         self.setStyleSheet("""
             QDialog { background:#111514; color:#e8eee6; }
@@ -115,6 +119,7 @@ class SearchDialog(QDialog):
         self.list.itemDoubleClicked.connect(lambda _item: self._add_selected())
         layout.addLayout(actions)
 
+    # ตรวจสอบคำค้นและเริ่มค้นหาผ่าน SearchWorker
     def do_search(self):
         query = self.query.text().strip()
         if not query:
@@ -131,6 +136,7 @@ class SearchDialog(QDialog):
         self.worker.error.connect(self._on_error)
         self.worker.start()
 
+    # แสดงผลลัพธ์การค้นหาและเตรียมโหลดภาพตัวอย่างของแต่ละรายการ
     def _on_results(self, results):
         self.results = results
         self.list.clear()
@@ -170,6 +176,7 @@ class SearchDialog(QDialog):
         self.btn_search.setEnabled(True)
         self.btn_add.setEnabled(False)
 
+    # ส่งงานโหลดภาพตัวอย่างเข้าสู่ Thread Pool
     def _load_thumbnail(self, url):
         if url in self._thumbnail_tasks:
             return
@@ -179,6 +186,7 @@ class SearchDialog(QDialog):
         self._thumbnail_tasks[url] = task
         QThreadPool.globalInstance().start(task)
 
+    # นำภาพตัวอย่างที่โหลดสำเร็จไปแสดงในการ์ดผลการค้นหา
     def _on_thumbnail_loaded(self, url, image_data):
         pixmap = QPixmap()
         if not pixmap.loadFromData(image_data):
@@ -193,14 +201,17 @@ class SearchDialog(QDialog):
             item.setIcon(icon)
         self._thumbnail_tasks.pop(url, None)
 
+    # จัดการรายการที่โหลดภาพตัวอย่างไม่สำเร็จโดยยังคงแสดงผลการค้นหา
     def _on_thumbnail_failed(self, url, _error):
         self._thumbnail_tasks.pop(url, None)
         self._items_by_thumbnail.pop(url, None)
 
+    # แจ้งข้อผิดพลาดจาก Worker และคืนสถานะปุ่มค้นหา
     def _on_error(self, error):
         self.status.setText(f"Search failed: {error}")
         self.btn_search.setEnabled(True)
 
+    # ตรวจสอบรายการที่เลือกและส่ง URL กลับไปยังหน้าดาวน์โหลด
     def _add_selected(self):
         item = self.list.currentItem()
         if item is None:

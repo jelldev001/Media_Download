@@ -1,3 +1,4 @@
+# โมดูลหน้าต่างแสดงรายละเอียด Metadata และภาพตัวอย่างของสื่อ
 import os
 from urllib.parse import urlparse
 
@@ -11,6 +12,7 @@ from PyQt6.QtWidgets import (
 from thumbnail_loader import ThumbnailTask
 
 
+# แปลงระยะเวลาสื่อจากวินาทีให้อยู่ในรูปแบบนาทีและวินาที
 def _format_duration(value):
     try:
         seconds = max(0, int(value or 0))
@@ -23,9 +25,11 @@ def _format_duration(value):
     return f"{minutes}:{seconds:02d}"
 
 
+# หน้าต่างแสดงรายละเอียดและภาพตัวอย่างของสื่อก่อนเริ่มดาวน์โหลด
 class MediaDetailsDialog(QDialog):
     """Analyze popup with source metadata and an asynchronously loaded preview."""
 
+    # รับ Metadata ของสื่อและเตรียมหน้าต่างรายละเอียด
     def __init__(self, info, parent=None):
         super().__init__(parent)
         self.info = info if isinstance(info, dict) else {}
@@ -39,6 +43,7 @@ class MediaDetailsDialog(QDialog):
         self._build_ui()
         self._load_thumbnail()
 
+    # สร้างองค์ประกอบหน้าต่างสำหรับแสดงชื่อ รายละเอียด และภาพตัวอย่าง
     def _build_ui(self):
         self.setStyleSheet("""
             QDialog { background:#101513; color:#e8eee6; }
@@ -147,6 +152,7 @@ class MediaDetailsDialog(QDialog):
         footer.addWidget(close_button)
         root.addLayout(footer)
 
+    # เริ่มโหลดภาพตัวอย่างผ่าน Thread Pool เพื่อไม่บล็อก UI
     def _load_thumbnail(self):
         thumbnails = self.info.get("thumbnails") or []
         thumbnail = self.info.get("thumbnail")
@@ -165,6 +171,7 @@ class MediaDetailsDialog(QDialog):
         self._thumbnail_task.signals.failed.connect(self._thumbnail_failed)
         QThreadPool.globalInstance().start(self._thumbnail_task)
 
+    # รับข้อมูลภาพที่โหลดสำเร็จและแสดงผลในหน้าต่าง
     def _set_thumbnail(self, url, data):
         pixmap = QPixmap()
         if not pixmap.loadFromData(data):
@@ -173,9 +180,11 @@ class MediaDetailsDialog(QDialog):
         self._thumbnail = pixmap
         self._scale_thumbnail()
 
+    # จัดการกรณีโหลดภาพตัวอย่างไม่สำเร็จโดยไม่ทำให้หน้าต่างปิดตัว
     def _thumbnail_failed(self, _url, _error):
         self.preview.setText("Preview image unavailable")
 
+    # ปรับขนาดภาพตัวอย่างให้พอดีกับพื้นที่ที่กำหนด
     def _scale_thumbnail(self):
         if self._thumbnail and not self._thumbnail.isNull():
             self.preview.setPixmap(
@@ -186,10 +195,12 @@ class MediaDetailsDialog(QDialog):
                 )
             )
 
+    # ปรับภาพตัวอย่างใหม่เมื่อขนาดหน้าต่างเปลี่ยน
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._scale_thumbnail()
 
+    # คัดลอก URL ของสื่อไปยัง Clipboard
     def _copy_url(self):
         url = self.info.get("webpage_url") or self.info.get("original_url") or ""
         if url:

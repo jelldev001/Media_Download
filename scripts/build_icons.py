@@ -1,3 +1,4 @@
+# สคริปต์สร้างไอคอนสำหรับระบบปฏิบัติการจากไฟล์ SVG ต้นฉบับ
 """Render the SVG master into platform icon formats."""
 import os
 import shutil
@@ -12,11 +13,15 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QGuiApplication, QImage, QPainter
 from PyQt6.QtSvg import QSvgRenderer
 
+# ระบุตำแหน่งรากของ Repository
 ROOT = Path(__file__).resolve().parents[1]
+# ระบุตำแหน่งจัดเก็บไฟล์ไอคอน
 ASSETS = ROOT / "assets"
+# กำหนดไฟล์ SVG ต้นฉบับที่จะนำไปสร้างไอคอน
 SVG = ASSETS / "velo-logo.svg"
 
 
+# วาดไฟล์ SVG ลงในภาพ Raster ตามขนาดที่ต้องการและบันทึกเป็นไฟล์ไอคอน
 def render_icon(renderer, size, destination):
     image = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(Qt.GlobalColor.transparent)
@@ -27,6 +32,7 @@ def render_icon(renderer, size, destination):
         raise RuntimeError(f"Could not render icon: {destination}")
 
 
+# สร้างไอคอนหลายขนาดและรูปแบบให้เหมาะกับ macOS, Windows และ Linux
 def main():
     app = QGuiApplication.instance() or QGuiApplication([])
     renderer = QSvgRenderer(str(SVG))

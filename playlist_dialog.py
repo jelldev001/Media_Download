@@ -1,3 +1,4 @@
+# โมดูลหน้าต่างสำหรับเลือกหรือสร้าง Playlist
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
@@ -5,9 +6,11 @@ from PyQt6.QtWidgets import (
 )
 
 
+# หน้าต่างให้เลือก Playlist เดิมหรือสร้าง Playlist ใหม่สำหรับสื่อที่เลือก
 class PlaylistDialog(QDialog):
     """Small themed dialog for adding selected media to an existing or new playlist."""
 
+    # รับชนิดสื่อ จำนวนรายการที่เลือก และ Playlist ที่มีอยู่เพื่อสร้างหน้าต่างเลือก
     def __init__(self, media_type, selected_count, playlists, parent=None):
         super().__init__(parent)
         self.media_type = media_type
@@ -104,12 +107,14 @@ class PlaylistDialog(QDialog):
             QDialog#playlistDialog QPushButton:disabled { color:#657067; }
         """)
 
+    # ยืนยันการเพิ่มสื่อเข้า Playlist ที่มีอยู่
     def _accept_existing(self):
         self.action = "existing"
         self.playlist_id = self.playlist_combo.currentData()
         if self.playlist_id is not None:
             self.accept()
 
+    # ตรวจสอบชื่อและยืนยันการสร้าง Playlist ใหม่
     def _accept_new(self):
         name = self.name_input.text().strip()
         if not name:

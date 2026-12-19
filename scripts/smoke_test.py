@@ -1,3 +1,4 @@
+# ชุด Smoke Test สำหรับตรวจสอบการเริ่มต้น UI ฐานข้อมูล เครื่องเล่น และ Workflow สำคัญ
 """Create the real Qt window off-screen and verify critical startup paths."""
 import os
 import sqlite3
@@ -29,6 +30,7 @@ from main import MainWindow
 from system_info import collect_system_report
 
 
+# ตรวจสอบว่าแอปค้นหา FFmpeg และ yt-dlp ใช้ Executable ที่มีอยู่จริงได้
 def verify_ffmpeg_resolution():
     """Ensure yt-dlp receives a real FFmpeg executable, not just its folder."""
     ffmpeg_path = get_ffmpeg_location()
@@ -43,12 +45,14 @@ def verify_ffmpeg_resolution():
     )
 
 
+# ทดสอบการลบข้อมูลประวัติโดยยืนยันว่าไฟล์สื่อจริงยังคงอยู่
 def verify_history_deletion():
     """Exercise single and bulk history deletion without touching media files."""
     with tempfile.TemporaryDirectory() as temp_dir:
         database = Database(str(Path(temp_dir) / "history.db"))
         playlist_id = database.create_playlist("Smoke test", "video")
 
+        # นับจำนวนความสัมพันธ์ระหว่าง Playlist และรายการสื่อในฐานข้อมูลทดสอบ
         def playlist_link_count():
             connection = sqlite3.connect(database.db_path)
             try:
@@ -91,6 +95,7 @@ def verify_history_deletion():
         assert media_path.is_file(), "Delete all must not delete the downloaded media file"
 
 
+# ตรวจสอบว่า History และ My Library แยกการแสดงผลโดยไม่ลบไฟล์สื่อ
 def verify_history_library_separation(window):
     """History cleanup must not remove local media or playlist relationships."""
     previous_db = window.db
@@ -308,6 +313,7 @@ def verify_history_library_separation(window):
             window._update_storage_card()
 
 
+# ทดสอบการย้ายข้อมูล Playlist จากฐานข้อมูลรูปแบบเก่า
 def verify_legacy_playlist_migration():
     """Old playlists with mixed file types are split when the DB is upgraded."""
     with tempfile.TemporaryDirectory() as temp_dir:
@@ -354,6 +360,7 @@ def verify_legacy_playlist_migration():
 
 
 
+# ทดสอบการซิงก์และล้างรายการในคิวเครื่องเล่นเมื่อข้อมูลถูกลบ
 def verify_player_cleanup(window):
     """A deleted library record must not remain playable through a stale queue."""
     player = window.player
@@ -384,6 +391,7 @@ def verify_player_cleanup(window):
     assert player.current_file is None, "Startup reconciliation did not clear deleted media"
 
 
+# ทดสอบการตรวจสอบ URL และการทำงานดาวน์โหลดด้วย yt-dlp จำลอง
 def verify_single_url_workflow():
     assert validate_single_url("https://example.com/video?id=1") == "https://example.com/video?id=1"
     redirect_url = "https://l.facebook.com/l.php?u=https://example.com/video"
@@ -440,16 +448,21 @@ def verify_single_url_workflow():
     # X/Twitter retries with syndication API when GraphQL reports no video.
     calls = []
 
+    # คลาสจำลอง YoutubeDL สำหรับทดสอบการทำงานโดยไม่ต้องเชื่อมต่อเว็บไซต์จริง
     class FakeYDL:
+        # เก็บตัวเลือกของ YoutubeDL จำลองสำหรับการทดสอบ
         def __init__(self, opts):
             self.opts = opts
 
+        # รองรับการใช้ FakeYDL ภายในคำสั่ง with
         def __enter__(self):
             return self
 
+        # ปิดการทำงานของ FakeYDL จำลองหลังจบการทดสอบ
         def __exit__(self, *args):
             return False
 
+        # คืน Metadata จำลองหรือจำลองผลลัพธ์ผิดพลาดสำหรับกรณีทดสอบ
         def extract_info(self, target_url, download=False):
             calls.append((target_url, self.opts.get("extractor_args")))
             if self.opts.get("extractor_args", {}).get("twitter", {}).get("api") == ["syndication"]:
@@ -466,6 +479,7 @@ def verify_single_url_workflow():
         assert len(calls) == 2
 
 
+# สร้างสภาพแวดล้อมทดสอบและเรียกตรวจสอบส่วนสำคัญของ Velo ทีละรายการ
 def main():
     verify_ffmpeg_resolution()
     verify_history_deletion()

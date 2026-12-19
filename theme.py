@@ -1,3 +1,5 @@
+# โมดูล QSS ส่วนกลางสำหรับกำหนดหน้าตาและรูปแบบ UI ของ Velo
+# เก็บ QSS ส่วนกลางสำหรับกำหนดสี ฟอนต์ ระยะห่าง และสถานะของ Widget ต่าง ๆ
 APP_STYLESHEET = """
             QWidget {
                 background: #101212;
@@ -145,5 +147,6 @@ APP_STYLESHEET = """
             QProgressBar::chunk { background: #c4fb59; border-radius: 2px; }
         """
 
+# นำ QSS ส่วนกลางไปใช้กับ Widget หลักของแอป
 def apply_app_theme(widget):
     widget.setStyleSheet(APP_STYLESHEET)

@@ -1,3 +1,4 @@
+# โมดูลรวบรวมข้อมูลฮาร์ดแวร์ ระบบปฏิบัติการ และ Runtime เพื่อใช้วินิจฉัยปัญหา
 """Cross-platform, non-blocking hardware and runtime diagnostics."""
 import ctypes
 import os
@@ -10,6 +11,7 @@ from pathlib import Path
 from app_support import find_media_tool, find_js_runtime
 
 
+# อ่านจำนวนหน่วยความจำ RAM รวมของเครื่องด้วยวิธีที่เหมาะกับระบบปฏิบัติการ
 def _total_memory_bytes():
     try:
         if sys.platform == "darwin":
@@ -21,6 +23,7 @@ def _total_memory_bytes():
         if os.name == "posix":
             return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
         if os.name == "nt":
+            # โครงสร้างข้อมูลของ Windows API สำหรับอ่านหน่วยความจำที่ระบบใช้งาน
             class MemoryStatus(ctypes.Structure):
                 _fields_ = [
                     ("dwLength", ctypes.c_ulong),
@@ -43,6 +46,7 @@ def _total_memory_bytes():
     return None
 
 
+# ค้นหาโฟลเดอร์ที่มีอยู่จริงเพื่อใช้ตรวจสอบพื้นที่จัดเก็บ
 def _existing_storage_path(path):
     target = Path(path or Path.home()).expanduser()
     while not target.exists() and target != target.parent:
@@ -50,6 +54,7 @@ def _existing_storage_path(path):
     return target
 
 
+# รวบรวมข้อมูลระบบ ฮาร์ดแวร์ Runtime และพื้นที่จัดเก็บสำหรับรายงานวินิจฉัย
 def collect_system_report(storage_path=None):
     """Collect device details and practical warnings without blocking app startup."""
     system = platform.system()
@@ -105,8 +110,10 @@ def collect_system_report(storage_path=None):
     }
 
 
+# จัดรูปแบบข้อมูลวินิจฉัยให้อยู่ในข้อความที่อ่านและคัดลอกได้ง่าย
 def format_system_report(report):
     """Format diagnostics for the System Check dialog."""
+    # แปลงค่ารายงานให้เป็นข้อความหรือเครื่องหมายที่เหมาะกับการแสดงผล
     def shown(value, suffix=""):
         return f"{value}{suffix}" if value is not None else "Not available"
 

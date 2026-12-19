@@ -1,3 +1,4 @@
+# โมดูลเครื่องเล่นเสียงและวิดีโอ คิวเล่น หน้าเต็มจอ และ Mini Player
 import json
 import os
 
@@ -13,12 +14,14 @@ from PyQt6.QtWidgets import (
 from thumbnail_loader import ThumbnailTask
 
 
+# เครื่องเล่นหลักสำหรับไฟล์เสียงและวิดีโอ รวมถึงคิวเล่น การควบคุมเสียง และการบันทึกตำแหน่งเล่น
 class PlayerWidget(QWidget):
     """Persistent compact player with queue navigation and resume position."""
 
     mediaChanged = pyqtSignal(str, str, bool, str)
     openPlayerRequested = pyqtSignal()
 
+    # เตรียมสถานะเครื่องเล่น สร้าง QMediaPlayer และเรียกสร้างส่วนติดต่อผู้ใช้
     def __init__(self):
         super().__init__()
         self.setObjectName("playerBar")
@@ -56,6 +59,7 @@ class PlayerWidget(QWidget):
 
         self._restore_state()
 
+    # สร้างแถบเครื่องเล่น ปุ่มควบคุม เวลาเล่น แถบเสียง และภาพปก
     def _init_ui(self):
         self.setStyleSheet("""
             #playerBar { background:#171c1b; border-top:1px solid #303735; }
@@ -192,6 +196,7 @@ class PlayerWidget(QWidget):
 
         self._sync_queue_buttons()
 
+    # ตรวจจับ Event ของ Widget ที่ติดตั้งตัวกรองไว้และจัดการปฏิสัมพันธ์ที่เกี่ยวข้อง
     def eventFilter(self, obj, event):
         if (
             obj is self.art_label
@@ -203,6 +208,7 @@ class PlayerWidget(QWidget):
             return True
         return super().eventFilter(obj, event)
 
+    # ปรับขนาดภาพปกและองค์ประกอบเครื่องเล่นเมื่อ Widget เปลี่ยนขนาด
     def resizeEvent(self, event):
         super().resizeEvent(event)
         width = event.size().width()
@@ -216,6 +222,7 @@ class PlayerWidget(QWidget):
         self.root_layout.setSpacing(10 if compact else 22)
         self._scale_art()
 
+    # แสดงภาพปกเริ่มต้นเมื่อยังไม่มีภาพจาก Metadata
     def _set_default_art(self):
         self.art_label.setPixmap(QPixmap())
         self.art_label.setText("♫")
@@ -224,6 +231,7 @@ class PlayerWidget(QWidget):
             "font-size:25px;font-weight:700;"
         )
 
+    # โหลดภาพปกจาก URL ผ่าน Thread Pool
     def _load_art(self, source):
         self._art_pixmap = None
         self._set_default_art()
@@ -246,6 +254,7 @@ class PlayerWidget(QWidget):
         self._art_task = task
         QThreadPool.globalInstance().start(task)
 
+    # รับภาพปกที่โหลดสำเร็จและนำไปแสดงในเครื่องเล่น
     def _on_art_loaded(self, url, data):
         if url != self.current_thumbnail:
             return
@@ -253,10 +262,12 @@ class PlayerWidget(QWidget):
         if pixmap.loadFromData(data):
             self._set_art_pixmap(pixmap)
 
+    # จัดการกรณีโหลดภาพปกไม่สำเร็จโดยใช้ภาพเริ่มต้น
     def _on_art_failed(self, url, _error):
         if url == self.current_thumbnail:
             self._set_default_art()
 
+    # กำหนดภาพปกใหม่และเตรียมปรับขนาดให้พอดีกับพื้นที่แสดงผล
     def _set_art_pixmap(self, pixmap):
         self._art_pixmap = pixmap
         self.art_label.setText("")
@@ -265,6 +276,7 @@ class PlayerWidget(QWidget):
         )
         self._scale_art()
 
+    # ปรับขนาดภาพปกตามขนาด Widget โดยรักษาสัดส่วนภาพ
     def _scale_art(self):
         if not self._art_pixmap or self._art_pixmap.isNull():
             return
@@ -279,6 +291,7 @@ class PlayerWidget(QWidget):
             )
         )
 
+    # เชื่อมสัญญาณของ QMediaPlayer ปุ่ม และ Slider เข้ากับเมธอดที่เกี่ยวข้อง
     def _connect_signals(self):
         self.player.durationChanged.connect(self._on_duration_changed)
         self.player.positionChanged.connect(self._on_position_changed)
@@ -288,6 +301,7 @@ class PlayerWidget(QWidget):
     # ------------------------------------------------------------------
     # Queue and track navigation
     # ------------------------------------------------------------------
+    # กำหนดคิวสื่อและตำแหน่งเริ่มต้นสำหรับการเล่นต่อเนื่อง
     def set_queue(self, records, start_index=0):
         """Load a queue of database records (id, url, title, ..., file_path)."""
         tracks = []
@@ -327,6 +341,7 @@ class PlayerWidget(QWidget):
         self._save_state()
         return True
 
+    # โหลดไฟล์หนึ่งรายการเข้าสู่เครื่องเล่นพร้อมชื่อและภาพตัวอย่าง
     def load_file(self, path, title="", download_id=None, thumbnail=""):
         """Load one local media file, optionally linked to a library record."""
         if not path or not os.path.isfile(path):
@@ -342,6 +357,7 @@ class PlayerWidget(QWidget):
         self._sync_queue_buttons()
         self._play_index(0, start_playback=True)
 
+    # เปิดรายการตามลำดับในคิวและกำหนดว่าจะเริ่มเล่นหรือคืนตำแหน่งเดิม
     def _play_index(self, index, start_playback=True, restore_position=0):
         if not (0 <= index < len(self.queue)):
             return
@@ -381,6 +397,7 @@ class PlayerWidget(QWidget):
         self._sync_queue_buttons()
         self._save_state()
 
+    # ย้อนกลับไปยังรายการก่อนหน้าในคิวที่สามารถเล่นได้
     def previous_track(self):
         if not self.queue:
             return
@@ -392,20 +409,24 @@ class PlayerWidget(QWidget):
         if self.current_index > 0:
             self._play_index(self.current_index - 1, start_playback=True)
 
+    # ข้ามไปยังรายการถัดไปในคิวที่สามารถเล่นได้
     def next_track(self):
         if self.current_index + 1 < len(self.queue):
             self._play_index(self.current_index + 1, start_playback=True)
 
+    # เปิดหรือปิดปุ่มก่อนหน้าและถัดไปตามสถานะคิวปัจจุบัน
     def _sync_queue_buttons(self):
         has_previous = self.current_index > 0
         has_next = 0 <= self.current_index < len(self.queue) - 1
         self.btn_previous.setEnabled(has_previous)
         self.btn_next.setEnabled(has_next)
 
+    # ปรับเส้นทางไฟล์ให้อยู่ในรูปแบบมาตรฐานสำหรับเปรียบเทียบ
     @staticmethod
     def _normalized_path(path):
         return os.path.normcase(os.path.abspath(str(path))) if path else ""
 
+    # หยุดและล้างสื่อปัจจุบันพร้อมคืนสถานะส่วนแสดงผล
     def clear_media(self):
         """Stop playback and clear all persisted references to the current media."""
         self.timer.stop()
@@ -450,6 +471,7 @@ class PlayerWidget(QWidget):
         self.settings.sync()
         self.mediaChanged.emit("", "", False, "")
 
+    # นำรายการดาวน์โหลดที่ถูกลบออกจากคิวเครื่องเล่นโดยไม่ทำให้รายการอื่นเสียหาย
     def remove_download(self, download_id, file_path=None):
         """Remove a deleted library item from the player queue and stop it if active."""
         path_key = self._normalized_path(file_path)
@@ -461,6 +483,7 @@ class PlayerWidget(QWidget):
         ):
             current_matches = self._normalized_path(self.current_file) == path_key
 
+        # ตรวจว่ารายการในคิวตรงกับดาวน์โหลดที่กำลังถูกลบหรือไม่
         def is_removed(track):
             track_id = track.get("download_id")
             if track_id is not None:
@@ -499,6 +522,7 @@ class PlayerWidget(QWidget):
         self._save_state()
         return len(self.queue) != previous_count
 
+    # ตรวจสอบคิวเครื่องเล่นกับรายการที่ยังมีอยู่จริงในฐานข้อมูล
     def reconcile_downloads(self, records):
         """Discard persisted player entries that no longer exist in My Library."""
         records_by_id = {}
@@ -589,6 +613,7 @@ class PlayerWidget(QWidget):
     # ------------------------------------------------------------------
     # Play / pause and resume
     # ------------------------------------------------------------------
+    # สลับระหว่างเล่นและหยุดชั่วคราวตามสถานะปัจจุบันของเครื่องเล่น
     def toggle_play(self):
         if not self.current_file:
             if self.queue:
@@ -613,6 +638,7 @@ class PlayerWidget(QWidget):
 
         self._sync_play_button(self.player.playbackState())
 
+    # ปรับข้อความหรือไอคอนปุ่มเล่นให้ตรงกับสถานะ QMediaPlayer
     def _sync_play_button(self, state):
         playing = state == QMediaPlayer.PlaybackState.PlayingState
         self.btn_play.setText("Ⅱ" if playing else "▶")
@@ -620,6 +646,7 @@ class PlayerWidget(QWidget):
         self.btn_play.setToolTip("Pause" if playing else "Play")
         self.btn_play.setAccessibleName("Pause" if playing else "Play")
 
+    # จัดการสถานะการเล่น เช่น กำลังโหลด เล่นจบ หรือเกิดข้อผิดพลาด
     def _on_status(self, status):
         if status in (
             QMediaPlayer.MediaStatus.LoadedMedia,
@@ -662,6 +689,7 @@ class PlayerWidget(QWidget):
             self._sync_play_button(QMediaPlayer.PlaybackState.StoppedState)
             self._save_state()
 
+    # ค้นหาดัชนีของรายการถัดไปที่มีไฟล์พร้อมให้เล่น
     def _next_playable_index(self, start_index):
         for index in range(max(0, start_index), len(self.queue)):
             path = self.queue[index].get("path")
@@ -669,31 +697,38 @@ class PlayerWidget(QWidget):
                 return index
         return None
 
+    # อัปเดตระยะเวลารวมของสื่อเมื่อเครื่องเล่นอ่านค่าได้
     def _on_duration_changed(self, duration):
         self.slider.setMaximum(duration)
         self.dur_label.setText(self._fmt(duration))
 
+    # อัปเดตเวลาปัจจุบันและตำแหน่ง Slider ตามการเล่น
     def _on_position_changed(self, position):
         if not self._slider_is_dragging:
             self.slider.setValue(position)
         self.pos_label.setText(self._fmt(position))
 
+    # บันทึกว่าผู้ใช้เริ่มลาก Slider เพื่อป้องกันการอัปเดตทับตำแหน่ง
     def _on_slider_pressed(self):
         self._slider_is_dragging = True
 
+    # นำตำแหน่ง Slider ที่ผู้ใช้เลือกไปใช้เปลี่ยนตำแหน่งเล่น
     def _on_slider_released(self):
         self._slider_is_dragging = False
         self._seek(self.slider.value())
         self._save_state()
 
+    # เลื่อนตำแหน่งการเล่นไปยังเวลาที่กำหนด
     def _seek(self, position):
         self._queue_finished = False
         self.player.setPosition(position)
         self.pos_label.setText(self._fmt(position))
 
+    # ปรับระดับเสียงตามค่าที่ได้รับจาก Volume Slider
     def _set_volume(self, value):
         self.audio_output.setVolume(value / 100.0)
 
+    # อัปเดตเวลาเล่นเป็นระยะเพื่อให้ข้อมูลบน UI เป็นปัจจุบัน
     def _update_position(self):
         position = self.player.position()
         self._on_position_changed(position)
@@ -704,6 +739,7 @@ class PlayerWidget(QWidget):
     # ------------------------------------------------------------------
     # Persist current file, queue and playhead position
     # ------------------------------------------------------------------
+    # บันทึกไฟล์ คิว และตำแหน่งเล่นปัจจุบันลงใน QSettings
     def _save_state(self):
         if not self.current_file or self._restoring or self._pending_seek is not None:
             return
@@ -719,6 +755,7 @@ class PlayerWidget(QWidget):
         self.settings.setValue("player/queue", json.dumps(self.queue, ensure_ascii=False))
         self.settings.sync()
 
+    # คืนค่าไฟล์ คิว และตำแหน่งเล่นจาก QSettings เมื่อเปิดแอปใหม่
     def _restore_state(self):
         raw_queue = self.settings.value("player/queue", "[]")
         try:
@@ -762,10 +799,12 @@ class PlayerWidget(QWidget):
         )
         self.subtitle_label.setText("Restored · paused where you left off")
 
+    # เรียกบันทึกสถานะเครื่องเล่นก่อนปิดแอปหรือเปลี่ยนสถานะสำคัญ
     def save_state(self):
         """Called by MainWindow.closeEvent before the application exits."""
         self._save_state()
 
+    # ตรวจสอบว่านามสกุลไฟล์เป็นไฟล์วิดีโอที่เครื่องเล่นรองรับหรือไม่
     @staticmethod
     def is_video_file(path):
         """Return True for common local video formats supported by Qt's backend."""
@@ -775,6 +814,7 @@ class PlayerWidget(QWidget):
             ".m2ts", ".mts", ".ts", ".3gp", ".wmv", ".flv", ".ogv", ".vob",
         }
 
+    # แปลงเวลาเล่นจากมิลลิวินาทีเป็นรูปแบบ MM:SS หรือ HH:MM:SS
     @staticmethod
     def _fmt(milliseconds):
         if milliseconds <= 0:
@@ -788,26 +828,31 @@ class PlayerWidget(QWidget):
 
 
 
+# พื้นที่แสดงวิดีโอเต็มจอที่รองรับการโต้ตอบด้วยเมาส์
 class FullscreenVideoWidget(QVideoWidget):
     """Video surface that requests in-window fullscreen instead of opening a new window."""
 
     fullscreenToggleRequested = pyqtSignal()
 
+    # เตรียมสถานะเครื่องเล่น สร้าง QMediaPlayer และเรียกสร้างส่วนติดต่อผู้ใช้
     def __init__(self):
         super().__init__()
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
+    # สลับโหมดเต็มจอเมื่อผู้ใช้ดับเบิลคลิกบนพื้นที่วิดีโอ
     def mouseDoubleClickEvent(self, event):
         self.fullscreenToggleRequested.emit()
         event.accept()
 
 
+# หน้าสำหรับเล่นสื่อแบบเต็มพื้นที่ โดยใช้ QMediaPlayer ร่วมกับเครื่องเล่นหลัก
 class VideoPlayerPage(QWidget):
     """Integrated media view: video output for MP4 and artwork for audio."""
 
     backRequested = pyqtSignal()
     fullscreenRequested = pyqtSignal(bool)
 
+    # เตรียมสถานะเครื่องเล่น สร้าง QMediaPlayer และเรียกสร้างส่วนติดต่อผู้ใช้
     def __init__(self, media_player):
         super().__init__()
         self.setObjectName("videoPlayerPage")
@@ -902,11 +947,13 @@ class VideoPlayerPage(QWidget):
         self.media_player.mediaStatusChanged.connect(self._on_media_status)
         self.media_player.errorOccurred.connect(self._on_player_error)
 
+    # ปรับขนาดภาพปกและองค์ประกอบเครื่องเล่นเมื่อ Widget เปลี่ยนขนาด
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if self._cover_pixmap and not self._cover_pixmap.isNull():
             self._scale_cover()
 
+    # กำหนดสื่อที่หน้า Video Player จะแสดงและปรับ UI ตามชนิดเสียงหรือวิดีโอ
     def set_media(self, path, title, is_video, thumbnail=""):
         if self._fullscreen_mode and not is_video:
             self.fullscreenRequested.emit(False)
@@ -931,6 +978,7 @@ class VideoPlayerPage(QWidget):
         self.preview_stack.setCurrentWidget(self.artwork_panel)
         self._load_cover(self.current_thumbnail)
 
+    # แสดงภาพปกเริ่มต้นเมื่อไม่มีภาพตัวอย่างของสื่อ
     def _set_default_cover(self):
         self.cover_label.setPixmap(QPixmap())
         self.cover_label.setText("♫")
@@ -939,6 +987,7 @@ class VideoPlayerPage(QWidget):
             "border-radius:22px;font-size:112px;font-weight:700;"
         )
 
+    # โหลดภาพปกของสื่อผ่านระบบ ThumbnailTask
     def _load_cover(self, source):
         source = str(source or "").strip()
         if not source:
@@ -957,6 +1006,7 @@ class VideoPlayerPage(QWidget):
         self._thumbnail_task = task
         QThreadPool.globalInstance().start(task)
 
+    # รับภาพปกที่โหลดเสร็จและนำไปแสดงในหน้า Video Player
     def _on_thumbnail_loaded(self, url, data):
         if url != self.current_thumbnail or self.current_is_video:
             return
@@ -964,16 +1014,19 @@ class VideoPlayerPage(QWidget):
         if pixmap.loadFromData(data):
             self._set_cover_pixmap(pixmap)
 
+    # จัดการเมื่อไม่สามารถโหลดภาพปกของสื่อได้
     def _on_thumbnail_failed(self, url, _error):
         if url == self.current_thumbnail and not self.current_is_video:
             self._set_default_cover()
 
+    # กำหนดภาพปกและเตรียมปรับให้พอดีกับพื้นที่แสดงผล
     def _set_cover_pixmap(self, pixmap):
         self._cover_pixmap = pixmap
         self.cover_label.setText("")
         self.cover_label.setStyleSheet("background:#050606;border:0;border-radius:8px;")
         self._scale_cover()
 
+    # ปรับขนาดภาพปกให้เหมาะกับขนาดพื้นที่แสดงผล
     def _scale_cover(self):
         if not self._cover_pixmap or self._cover_pixmap.isNull():
             return
@@ -987,6 +1040,7 @@ class VideoPlayerPage(QWidget):
         )
         self.cover_label.setPixmap(scaled)
 
+    # เปลี่ยนรูปแบบหน้าเครื่องเล่นระหว่างโหมดปกติและเต็มจอ
     def set_fullscreen_mode(self, enabled):
         self._fullscreen_mode = bool(enabled)
         self.toolbar.setVisible(not self._fullscreen_mode)
@@ -1008,10 +1062,12 @@ class VideoPlayerPage(QWidget):
             self.root_layout.setSpacing(12)
             self.surface.setStyleSheet("")
 
+    # ส่งคำขอสลับโหมดเต็มจอไปยังหน้าต่างหลัก
     def _toggle_fullscreen(self):
         if self.current_is_video:
             self.fullscreenRequested.emit(not self._fullscreen_mode)
 
+    # ติดตามสถานะสื่อของ QMediaPlayer เพื่อปรับข้อความและส่วนควบคุม
     def _on_media_status(self, status):
         if not self.current_is_video:
             return
@@ -1032,6 +1088,7 @@ class VideoPlayerPage(QWidget):
             self.status_label.clear()
             self.status_label.hide()
 
+    # แสดงข้อความผิดพลาดเมื่อระบบเล่นสื่อไม่สามารถเปิดไฟล์ได้
     def _on_player_error(self, error, error_string):
         if not self.current_is_video:
             return
@@ -1052,17 +1109,20 @@ class VideoPlayerPage(QWidget):
         self.status_label.show()
 
 
+# พื้นผิววิดีโอขนาดเล็กที่ส่งต่อเหตุการณ์คลิกให้ Mini Player
 class MiniVideoSurface(QVideoWidget):
     """Compact video surface that restores the full media player when clicked."""
 
     clicked = pyqtSignal()
 
+    # เตรียมสถานะเครื่องเล่น สร้าง QMediaPlayer และเรียกสร้างส่วนติดต่อผู้ใช้
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
         self.setStyleSheet("background:#050606;")
 
+    # ตรวจจับการคลิกบนพื้นผิว Mini Player เพื่อเปิดหน้าเครื่องเล่นหลัก
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.pos()):
             self.clicked.emit()
@@ -1071,12 +1131,14 @@ class MiniVideoSurface(QVideoWidget):
         super().mouseReleaseEvent(event)
 
 
+# เครื่องเล่นวิดีโอแบบย่อที่แสดงทับบนหน้าอื่นระหว่างใช้งาน
 class MiniVideoPlayer(QFrame):
     """Floating bottom-right mini video player shown while browsing other tabs."""
 
     expandRequested = pyqtSignal()
     closeRequested = pyqtSignal()
 
+    # เตรียมสถานะเครื่องเล่น สร้าง QMediaPlayer และเรียกสร้างส่วนติดต่อผู้ใช้
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("miniVideoPlayer")
@@ -1164,11 +1226,13 @@ class MiniVideoPlayer(QFrame):
             }
         """)
 
+    # กำหนดชื่อสื่อที่แสดงใน Mini Player
     def set_title(self, title):
         self._full_title = str(title or "").strip() or "Now playing"
         self.title_label.setToolTip(self._full_title)
         self._elide_title()
 
+    # ตัดชื่อสื่อให้สั้นลงเมื่อพื้นที่แสดงผลไม่เพียงพอ
     def _elide_title(self):
         available = max(80, self.width() - 92)
         metrics = QFontMetrics(self.title_label.font())
@@ -1176,6 +1240,7 @@ class MiniVideoPlayer(QFrame):
             metrics.elidedText(self._full_title, Qt.TextElideMode.ElideRight, available)
         )
 
+    # ปรับขนาดภาพปกและองค์ประกอบเครื่องเล่นเมื่อ Widget เปลี่ยนขนาด
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._elide_title()

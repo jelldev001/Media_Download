@@ -1,3 +1,4 @@
+# สคริปต์แพ็กแอป Velo ให้เป็นโปรแกรมสำหรับติดตั้งหรือแจกจ่าย
 """Build the Velo desktop application with PyInstaller on the current OS."""
 import os
 import shutil
@@ -6,10 +7,13 @@ from pathlib import Path
 
 import PyInstaller.__main__
 
+# ระบุตำแหน่งรากของ Repository เพื่อให้สคริปต์ทำงานได้จากทุกโฟลเดอร์
 ROOT = Path(__file__).resolve().parents[1]
+# ระบุตำแหน่งไฟล์ไอคอนและทรัพยากรที่ใช้ระหว่าง Build
 ASSETS = ROOT / "assets"
 
 
+# เตรียมทรัพยากรและเรียก PyInstaller เพื่อสร้างโปรแกรม Velo สำหรับระบบปฏิบัติการปัจจุบัน
 def main():
     icon = ASSETS / ("velo.icns" if sys.platform == "darwin" else "velo.ico")
     if sys.platform.startswith("linux"):

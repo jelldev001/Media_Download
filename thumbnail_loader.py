@@ -1,26 +1,32 @@
+# โมดูลโหลดภาพตัวอย่างผ่าน QRunnable และส่งผลลัพธ์ด้วย Qt Signal
 from urllib.parse import urlparse
 
 import requests
 from PyQt6.QtCore import QObject, QRunnable, pyqtSignal
 
 
+# จำกัดขนาดภาพตัวอย่างสูงสุดเพื่อป้องกันการใช้หน่วยความจำมากเกินไป
 MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024
 
 
+# รวม Qt Signal สำหรับแจ้งผลการโหลดภาพสำเร็จหรือเกิดข้อผิดพลาด
 class ThumbnailSignals(QObject):
     loaded = pyqtSignal(str, bytes)
     failed = pyqtSignal(str, str)
 
 
+# งานเบื้องหลังสำหรับดาวน์โหลดภาพตัวอย่างโดยไม่บล็อกหน้าจอ
 class ThumbnailTask(QRunnable):
     """Fetch one remote preview image without blocking the Qt UI thread."""
 
+    # รับ URL ภาพและเตรียม Signal สำหรับส่งผลลัพธ์กลับไปยัง UI
     def __init__(self, url):
         super().__init__()
         self.url = str(url or "").strip()
         self.signals = ThumbnailSignals()
         self.setAutoDelete(True)
 
+    # ดาวน์โหลดภาพ ตรวจสอบขนาดข้อมูล และส่งผลสำเร็จหรือข้อผิดพลาดผ่าน Signal
     def run(self):
         try:
             parsed = urlparse(self.url)
@@ -60,6 +66,7 @@ class ThumbnailTask(QRunnable):
         except Exception as exc:
             self._emit_signal("failed", self.url, str(exc))
 
+    # เลือก Signal ตามชื่อและส่งข้อมูลกลับไปยังผู้รับอย่างปลอดภัย
     def _emit_signal(self, signal_name, *args):
         try:
             getattr(self.signals, signal_name).emit(*args)

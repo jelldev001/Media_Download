@@ -46,7 +46,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
-      VELO_VERSION: "0.1.0-beta.2"
+      VELO_VERSION: "0.1.0"
       DENO_VERSION: "2.9.9"
 
     steps:
@@ -155,10 +155,6 @@ jobs:
         run: |
           set -euo pipefail
           asset_suffix="${{ matrix.asset_suffix }}"
-          # Keep the original beta.2 Mac asset names so existing download URLs stay valid.
-          if [[ "$GITHUB_REF_NAME" == "v0.1.0-beta.2" ]]; then
-            asset_suffix="velo-$asset_suffix"
-          fi
           ditto -c -k --sequesterRsrc --keepParent dist/Velo.app "dist/Velo-$asset_suffix.zip"
           mkdir -p dist/dmg-staging
           cp -R dist/Velo.app dist/dmg-staging/
@@ -181,7 +177,7 @@ jobs:
           cp -R dist/Velo/. package/opt/velo/
           cat > package/DEBIAN/control <<'CONTROL'
           Package: velo
-          Version: 0.1.0~beta2
+          Version: 0.1.0
           Section: multimedia
           Priority: optional
           Architecture: amd64

@@ -2,17 +2,19 @@
 
 Velo is a cross-platform desktop media downloader built with Python, PyQt6, and yt-dlp. It supports media search, downloads, a local library, and audio/video playback.
 
-> **Beta release:** Velo 0.1.0-beta.2 is a test release. Features are usable, but compatibility and playback behavior should still be tested on each target OS before calling it stable.
+> **Current version:** Velo 0.1.0.
 
-## Download (v0.1.0-beta.2)
+## Download (v0.1.0)
 
 | Operating system | File | Download |
 | :--- | :--- | :--- |
-| Windows (x64) | `Velo-Setup-Windows-x64.exe` | [Download](https://github.com/jelldev001/Media_Download/releases/download/v0.1.0-beta.2/Velo-Setup-Windows-x64.exe) |
-| macOS (Apple Silicon / arm64) | `Velo-velo-macos-arm64.dmg` | [Download](https://github.com/jelldev001/Media_Download/releases/download/v0.1.0-beta.2/Velo-velo-macos-arm64.dmg) |
-| macOS (Intel / x64) | `Velo-velo-macos-x64.dmg` | [Download](https://github.com/jelldev001/Media_Download/releases/download/v0.1.0-beta.2/Velo-velo-macos-x64.dmg) |
-| Linux (Debian/Ubuntu) | `Velo-Linux-x64.deb` | [Download](https://github.com/jelldev001/Media_Download/releases/download/v0.1.0-beta.2/Velo-Linux-x64.deb) |
-| All files for this tag | Release `v0.1.0-beta.2` | [Open Release page](https://github.com/jelldev001/Media_Download/releases/tag/v0.1.0-beta.2) |
+| Windows (x64) | `Velo-Setup-Windows-x64.exe` | [Download](https://github.com/jelldev001/Media_Download/releases/download/v0.1.0/Velo-Setup-Windows-x64.exe) |
+| macOS (Apple Silicon / arm64) | `Velo-macos-arm64.dmg` | [Download](https://github.com/jelldev001/Media_Download/releases/download/v0.1.0/Velo-macos-arm64.dmg) |
+| macOS (Intel / x64) | `Velo-macos-x64.dmg` | [Download](https://github.com/jelldev001/Media_Download/releases/download/v0.1.0/Velo-macos-x64.dmg) |
+| Linux (Debian/Ubuntu) | `Velo-Linux-x64.deb` | [Download](https://github.com/jelldev001/Media_Download/releases/download/v0.1.0/Velo-Linux-x64.deb) |
+| All files for this tag | Release `v0.1.0` | [Open Release page](https://github.com/jelldev001/Media_Download/releases/tag/v0.1.0) |
+
+> The installer workflow automatically builds and publishes these files when the `v0.1.0` tag is pushed.
 
 ## Development setup (macOS, Windows, Linux)
 
@@ -140,7 +142,7 @@ uv run --locked python scripts/build_app.py
 | Windows | Setup EXE | x64 |
 | Linux | DEB and portable TAR.GZ | x64; DEB targets Debian/Ubuntu |
 
-GitHub Actions builds these packages on native OS runners and stores CI artifacts for 30 days. Push a version tag such as `v0.1.0-beta.2` to publish all platform installers as GitHub Release assets. Run the **Build Velo installers** workflow from the Actions tab to build a branch manually.
+GitHub Actions builds these packages on native OS runners and stores CI artifacts for 30 days. Push the version tag `v0.1.0` to publish all platform installers as GitHub Release assets. Run the **Build Velo installers** workflow from the Actions tab to build a branch manually.
 
 ## Hardware and runtime requirements
 

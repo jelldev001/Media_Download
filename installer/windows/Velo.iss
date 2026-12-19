@@ -1,7 +1,7 @@
 ; Velo Windows installer — compiled by Inno Setup in GitHub Actions.
 #define MyAppName "Velo"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0-beta.2"
+  #define MyAppVersion "0.1.0"
 #endif
 #define MyAppPublisher "Jelly"
 #define MyAppExeName "Velo.exe"

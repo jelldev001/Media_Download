@@ -1,3 +1,3 @@
 APP_NAME = "Velo"
-APP_VERSION = "0.1.0-beta.2"
+APP_VERSION = "0.1.0"
 ORGANIZATION_NAME = "Jelly"

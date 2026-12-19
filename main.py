@@ -1,10 +1,14 @@
+# โมดูลหน้าต่างหลักของ Velo: เชื่อมหน้าจอ ดาวน์โหลด คลังสื่อ ประวัติ และเครื่องเล่นเข้าด้วยกัน
 import os
 import shutil
 import sys
 from pathlib import Path
 
+# นำคลาสพื้นฐานของ Qt มาใช้กับ Event, ค่าตั้งค่า และตำแหน่งจัดเก็บข้อมูลของแอป
 from PyQt6.QtCore import QEvent, Qt, QSettings, QStandardPaths
+# นำเครื่องมือด้านไอคอน คีย์ลัด และการจัดการปุ่มลัดมาใช้
 from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
+# นำ Widget และ Layout ที่ใช้ประกอบหน้าต่างและส่วนติดต่อผู้ใช้มาใช้
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLineEdit, QPushButton, QLabel, QComboBox, QTableWidget,
@@ -12,45 +16,58 @@ from PyQt6.QtWidgets import (
     QStackedWidget, QAbstractItemView
 )
 
+# นำ Worker สำหรับดาวน์โหลด วิเคราะห์ข้อมูล และตรวจสอบ URL มาใช้
 from downloader import Downloader, InfoFetcher, validate_single_url
+# นำชั้นจัดการฐานข้อมูลสำหรับประวัติ คลังสื่อ และ Playlist มาใช้
 from database import Database
+# นำส่วนประกอบเครื่องเล่นหลัก เครื่องเล่นย่อ และหน้าเล่นวิดีโอมาใช้
 from player import MiniVideoPlayer, PlayerWidget, VideoPlayerPage
 from search_dialog import SearchDialog
 from media_details_dialog import MediaDetailsDialog
 from playlist_dialog import PlaylistDialog
+# นำฟังก์ชันค้นหาไฟล์ทรัพยากรและเตรียมเครื่องมือสื่อ เช่น FFmpeg มาใช้
 from app_support import resource_path, configure_media_tools
 from app_version import APP_NAME, APP_VERSION, ORGANIZATION_NAME
+# นำฟังก์ชันตรวจสอบสภาพแวดล้อมของเครื่องสำหรับ Smoke Test มาใช้
 from system_info import collect_system_report
+# นำฟังก์ชันกำหนดธีมและสไตล์ของแอปมาใช้
 from theme import apply_app_theme
 
+# หน้าต่างหลักทำหน้าที่ประสานงาน UI และเรียกใช้โมดูลเฉพาะทาง โดยไม่ย้าย Logic ของแต่ละระบบมารวมกัน
 class MainWindow(QMainWindow):
     """Velo desktop UI. Download, history, playlist and playback services stay in their modules."""
 
+    # เริ่มต้นหน้าต่างหลัก เตรียมฐานข้อมูล ค่าตั้งต้น และสถานะของแอป
     def __init__(self):
         super().__init__()
+        # กำหนดชื่อ ไอคอน และขนาดเริ่มต้นของหน้าต่างหลัก
         self.setWindowTitle(f"{APP_NAME} — Media Downloader")
         self.setWindowIcon(QIcon(str(resource_path("assets/velo-logo.svg"))))
         self.resize(1360, 860)
         self.setMinimumSize(820, 560)
 
+        # ใช้ตำแหน่ง App Data มาตรฐานของระบบปฏิบัติการเพื่อเก็บข้อมูลส่วนตัวของแอป
         self.app_data_dir = Path(QStandardPaths.writableLocation(
             QStandardPaths.StandardLocation.AppDataLocation
         ))
         self.app_data_dir.mkdir(parents=True, exist_ok=True)
+        # กำหนดตำแหน่งฐานข้อมูลปัจจุบัน และตรวจสอบฐานข้อมูลจากเวอร์ชันเก่าเพื่อย้ายข้อมูล
         database_path = self.app_data_dir / "history.db"
         legacy_database = Path(__file__).resolve().parent / "history.db"
-        # Container development/test sessions must not import a developer's legacy
-        # database from the bind-mounted source tree into their isolated data volume.
+        # ในการพัฒนาและทดสอบผ่าน Container จะไม่คัดลอกฐานข้อมูลเก่าจากโฟลเดอร์ Source
+        # เข้าไปยังพื้นที่ข้อมูลแยกของ Container เพื่อไม่ให้ข้อมูลของนักพัฒนาปะปนกัน
         allow_legacy_migration = os.environ.get("VELO_DISABLE_LEGACY_DB_MIGRATION") != "1"
         if allow_legacy_migration and legacy_database.is_file() and not database_path.exists():
             shutil.copy2(legacy_database, database_path)
         self.db = Database(str(database_path))
+        # QSettings เก็บค่าที่ผู้ใช้เลือกไว้ เช่น โฟลเดอร์ดาวน์โหลดและแหล่ง Cookies
         self.settings = QSettings("Jelly", "Velo")
         self.output_dir = self.settings.value(
             "output_dir", str(Path.home() / "Downloads" / "Velo")
         )
         self.cookies_source = str(self.settings.value("cookies_source", "") or "")
         self._last_cookies_index = 0
+        # เก็บ Worker และ Widget ที่เกี่ยวข้องกับแต่ละ URL เพื่ออัปเดตหรือยกเลิกงานได้
         self.active_downloaders = {}
         self.queue_status_labels = {}
         self.queue_progress_bars = {}
@@ -67,6 +84,7 @@ class MainWindow(QMainWindow):
         self._sidebar_compact = None
         self._content_compact = None
 
+        # สร้าง UI ให้พร้อมก่อนโหลดข้อมูลประวัติและสถานะการเล่น
         self._init_ui()
         self.player.reconcile_downloads(self.db.get_all_downloads())
         self._load_history()
@@ -75,6 +93,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Application shell
     # ------------------------------------------------------------------
+    # ประกอบโครงหน้าต่าง แถบเมนู เครื่องเล่น และหน้าหลักทั้ง 4 หน้า
     def _init_ui(self):
         central = QWidget()
         central.setObjectName("appRoot")
@@ -90,7 +109,8 @@ class MainWindow(QMainWindow):
         content.setContentsMargins(0, 0, 0, 0)
         content.setSpacing(0)
 
-        # One shared QMediaPlayer powers both the compact bar and video page.
+        # ใช้ QMediaPlayer ตัวเดียวร่วมกันระหว่างแถบควบคุมขนาดเล็กและหน้า Video Player
+        # ใช้เครื่องเล่นตัวเดียวร่วมกันระหว่างแถบควบคุมด้านล่างและหน้า Video Player
         self.player = PlayerWidget()
         self.video_page = VideoPlayerPage(self.player.player)
         self.video_page.backRequested.connect(self._return_to_previous_page)
@@ -101,12 +121,19 @@ class MainWindow(QMainWindow):
         self.escape_fullscreen_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
         self.escape_fullscreen_shortcut.activated.connect(self._exit_video_fullscreen)
 
+        # QStackedWidget ใช้สลับหน้าโดยไม่ต้องสร้างหน้าต่างใหม่ทุกครั้ง
         self.pages = QStackedWidget()
+        # กำหนด Object Name เพื่อให้ QSS อ้างอิงหรือค้นหา Widget นี้ได้
         self.pages.setObjectName("pageStack")
+        # เพิ่มหน้า Downloads เป็นหน้าลำดับที่ 0
         self.pages.addWidget(self._build_download_tab())   # 0 Downloads
+        # เพิ่มหน้า My Library เป็นหน้าลำดับที่ 1
         self.pages.addWidget(self._build_library_tab())    # 1 My library
+        # เพิ่มหน้า History เป็นหน้าลำดับที่ 2
         self.pages.addWidget(self._build_history_tab())    # 2 History
+        # เพิ่มหน้า Video Player เป็นหน้าลำดับที่ 3
         self.pages.addWidget(self.video_page)               # 3 Video Player
+        # สร้าง Mini Player โดยวางทับอยู่ภายในพื้นที่ของ QStackedWidget
         self.mini_video = MiniVideoPlayer(self.pages)
         self.mini_video.hide()
         self.mini_video.expandRequested.connect(self._restore_video_player)
@@ -119,9 +146,11 @@ class MainWindow(QMainWindow):
         content_widget.setLayout(content)
         shell.addWidget(content_widget, 1)
 
+        # ใช้ธีมส่วนกลางหลังจากสร้าง Widget ที่ต้องการทั้งหมดแล้ว
         apply_app_theme(self)
         self._navigate(0)
-        # Restore the integrated media view for either audio or video playback.
+        # คืนค่าหน้าเล่นสื่อแบบรวมสำหรับทั้งไฟล์เสียงและวิดีโอ หากมีไฟล์ที่เล่นค้างอยู่
+        # หากมีไฟล์ที่เล่นค้างไว้ ให้คืนข้อมูลสื่อและเปิดหน้าเครื่องเล่นทันที
         if self.player.current_file:
             self.video_page.set_media(
                 self.player.current_file,
@@ -131,6 +160,7 @@ class MainWindow(QMainWindow):
             )
             self._navigate(3)
 
+    # สร้างแถบนำทางด้านซ้าย รวมเมนู Playlist และข้อมูลพื้นที่จัดเก็บ
     def _build_sidebar(self):
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
@@ -140,6 +170,7 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(20, 22, 18, 18)
         layout.setSpacing(8)
 
+        # ส่วนหัว Sidebar แสดงโลโก้และชื่อแอป
         brand_row = QHBoxLayout()
         brand_icon = QLabel("↓")
         brand_icon.setObjectName("brandIcon")
@@ -160,6 +191,7 @@ class MainWindow(QMainWindow):
         layout.addSpacing(24)
         layout.addWidget(eyebrow)
 
+        # กำหนดรายการเมนูหลักและหมายเลขหน้าที่แต่ละปุ่มต้องเปิด
         nav_items = [
             ("↓", "Downloads", 0),
             ("▱", "My library", 1),
@@ -175,6 +207,7 @@ class MainWindow(QMainWindow):
             self.nav_buttons[index] = button
             self.nav_button_meta[index] = (icon, label)
 
+        # พื้นที่แสดง Playlist ที่สร้างไว้ แยกกลุ่ม Audio และ Video
         self.playlist_nav_frame = QFrame()
         self.playlist_nav_frame.setObjectName("playlistNavFrame")
         self.playlist_nav_layout = QVBoxLayout(self.playlist_nav_frame)
@@ -185,6 +218,7 @@ class MainWindow(QMainWindow):
 
         layout.addStretch()
 
+        # การ์ดแสดงข้อมูลพื้นที่จัดเก็บของเครื่อง
         storage = QFrame()
         self.sidebar_storage_card = storage
         storage.setObjectName("storageCard")
@@ -213,6 +247,7 @@ class MainWindow(QMainWindow):
         storage_layout.addWidget(self.storage_usage)
         layout.addWidget(storage)
 
+        # ปุ่มเปิดหน้าต่างเลือกโฟลเดอร์ดาวน์โหลด
         settings_button = QPushButton("⚙   Storage settings")
         self.sidebar_settings_button = settings_button
         settings_button.setObjectName("settingsButton")
@@ -222,10 +257,12 @@ class MainWindow(QMainWindow):
 
         return sidebar
 
+    # ปรับขนาด Sidebar ตาราง และพื้นที่เนื้อหาให้เหมาะกับขนาดหน้าต่าง
     def resizeEvent(self, event):
         super().resizeEvent(event)
         width = event.size().width()
 
+        # เมื่อหน้าต่างแคบลง ให้ย่อ Sidebar เหลือเฉพาะไอคอน
         compact_sidebar = width < 1120
         if compact_sidebar != self._sidebar_compact:
             self._sidebar_compact = compact_sidebar
@@ -249,6 +286,7 @@ class MainWindow(QMainWindow):
             self.sidebar_settings_button.setVisible(not compact_sidebar)
             self.playlist_nav_frame.setVisible(not compact_sidebar and bool(self.db.get_playlists()))
 
+        # ปรับระยะขอบของเนื้อหาให้เหมาะกับพื้นที่หน้าจอที่เหลือ
         compact_content = width < 960
         if compact_content != self._content_compact:
             self._content_compact = compact_content
@@ -271,6 +309,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, "mini_video") and self.mini_video.isVisible():
             self.mini_video.raise_()
 
+    # ติดตามการเปลี่ยนสถานะหน้าต่างเพื่อคืนส่วนควบคุมเมื่อออกจากเต็มจอ
     def changeEvent(self, event):
         super().changeEvent(event)
         if (
@@ -284,6 +323,7 @@ class MainWindow(QMainWindow):
             self.player.show()
             self._sync_mini_video_player()
 
+    # สลับหน้าที่แสดงและอัปเดตสถานะปุ่มนำทางให้ตรงกับหน้าปัจจุบัน
     def _navigate(self, index):
         if index in (0, 1, 2):
             self._last_content_page = index
@@ -292,19 +332,23 @@ class MainWindow(QMainWindow):
             button.setChecked(item_index == index)
         self._sync_mini_video_player()
 
+    # กลับไปยังหน้าทำงานล่าสุดก่อนเปิดหน้า Video Player
     def _return_to_previous_page(self):
         self._navigate(self._last_content_page)
 
+    # เปิดหน้า Video Player อีกครั้งเมื่อมีไฟล์สื่อที่กำลังเล่น
     def _restore_video_player(self):
         if not self.player.current_file:
             return
         self._mini_video_dismissed = False
         self._navigate(3)
 
+    # ซ่อน Mini Player ตามคำสั่งปิดของผู้ใช้
     def _dismiss_mini_video(self):
         self._mini_video_dismissed = True
         self._sync_mini_video_player()
 
+    # คำนวณตำแหน่งและขนาดของ Mini Player ภายในพื้นที่เนื้อหา
     def _position_mini_video(self):
         if not hasattr(self, "mini_video") or not hasattr(self, "pages"):
             return
@@ -315,6 +359,7 @@ class MainWindow(QMainWindow):
         y = max(12, area.height() - height - 16)
         self.mini_video.setGeometry(x, y, width, height)
 
+    # เลือกพื้นที่แสดงภาพของเครื่องเล่นระหว่างหน้า Video Player และ Mini Player
     def _sync_mini_video_player(self):
         if not hasattr(self, "mini_video"):
             return
@@ -339,6 +384,7 @@ class MainWindow(QMainWindow):
         if self.player.player.videoOutput() is not self.video_page.video_widget:
             self.player.player.setVideoOutput(self.video_page.video_widget)
 
+    # เปิดหรือปิดโหมดเต็มจอ พร้อมจัดการการซ่อนและคืนองค์ประกอบหน้าต่าง
     def _set_video_fullscreen(self, enabled):
         enabled = bool(enabled and self.video_page.current_is_video)
         if enabled == self._video_fullscreen:
@@ -365,10 +411,12 @@ class MainWindow(QMainWindow):
         self._sync_mini_video_player()
         self.video_page.video_widget.setFocus(Qt.FocusReason.OtherFocusReason)
 
+    # ออกจากโหมดเต็มจอเมื่อผู้ใช้กดปุ่ม Escape
     def _exit_video_fullscreen(self):
         if self._video_fullscreen:
             self._set_video_fullscreen(False)
 
+    # อัปเดตหน้าเล่นสื่อและการนำทางเมื่อไฟล์ที่กำลังเล่นเปลี่ยนไป
     def _on_media_changed(self, path, title, is_video, thumbnail):
         self.video_page.set_media(path, title, is_video, thumbnail)
         if path:
@@ -385,12 +433,14 @@ class MainWindow(QMainWindow):
             self._sync_mini_video_player()
 
 
+    # สร้างหน้า Downloads สำหรับป้อน URL ตั้งค่ารูปแบบ และติดตามรายการดาวน์โหลด
     def _build_download_tab(self):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(30, 26, 30, 22)
         layout.setSpacing(17)
 
+        # ส่วนหัวของหน้า Downloads ประกอบด้วยชื่อหน้าและคำอธิบาย
         title_row = QHBoxLayout()
         title_col = QVBoxLayout()
         title = QLabel("Downloads")
@@ -409,6 +459,7 @@ class MainWindow(QMainWindow):
         # title_row.addWidget(self.queue_count_badge)
         layout.addLayout(title_row)
 
+        # แผงรับ URL และตัวเลือกการดาวน์โหลด
         panel = QFrame()
         panel.setObjectName("panel")
         panel_layout = QVBoxLayout(panel)
@@ -428,6 +479,7 @@ class MainWindow(QMainWindow):
         panel_header.addWidget(self.batch_hint)
         panel_layout.addLayout(panel_header)
 
+        # ช่องป้อน URL ของสื่อที่ต้องการวิเคราะห์หรือดาวน์โหลด
         self.url_input = QLineEdit()
         self.url_input.setObjectName("urlInput")
         self.url_input.setPlaceholderText(
@@ -437,6 +489,7 @@ class MainWindow(QMainWindow):
         self.url_input.setFixedHeight(42)
         panel_layout.addWidget(self.url_input)
 
+        # แถวตัวเลือก Format, Quality, Cookies และปุ่มคำสั่ง
         options_row = QHBoxLayout()
         default_label = QLabel("Format")
         default_label.setObjectName("fieldLabel")
@@ -487,6 +540,7 @@ class MainWindow(QMainWindow):
 
         layout.addWidget(panel)
 
+        # ตารางติดตามคิวดาวน์โหลด โดยซ่อนคอลัมน์ URL ที่ใช้เป็นข้อมูลอ้างอิงภายใน
         self.queue_table = QTableWidget(0, 6)
         self.queue_table.setObjectName("queueTable")
         self.queue_table.setHorizontalHeaderLabels([
@@ -511,6 +565,7 @@ class MainWindow(QMainWindow):
         self.queue_table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         layout.addWidget(self.queue_table, 1)
 
+        # แสดงโฟลเดอร์ปลายทางและปุ่มเปลี่ยนตำแหน่งจัดเก็บ
         destination_row = QHBoxLayout()
         folder_icon = QLabel("▱")
         folder_icon.setStyleSheet("color:#9ba59d;font-size:18px;")
@@ -537,15 +592,18 @@ class MainWindow(QMainWindow):
 
         return page
 
+    # ปรับตัวเลือกคุณภาพให้เหมาะกับรูปแบบ MP3 หรือ MP4
     def _on_fmt_changed(self, fmt):
         is_audio = fmt.lower() == "mp3"
         self.quality_combo.setEnabled(not is_audio)
         if is_audio:
             self.quality_combo.setCurrentText("Best")
 
+    # อ่านข้อความจากช่อง URL และตัดช่องว่างหัวท้ายออก
     def _url_text(self):
         return self.url_input.text().strip()
 
+    # ตรวจสอบ URL ก่อนนำไปวิเคราะห์หรือเริ่มดาวน์โหลด
     def _validated_url(self):
         try:
             return validate_single_url(self._url_text())
@@ -553,6 +611,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Invalid media URL", str(exc))
             return None
 
+    # เปิดหน้าต่างให้เลือกโฟลเดอร์ปลายทางสำหรับบันทึกไฟล์
     def browse_dir(self):
         directory = QFileDialog.getExistingDirectory(
             self, "Choose download folder", self.output_dir
@@ -563,11 +622,13 @@ class MainWindow(QMainWindow):
             self.output_path_label.setText(directory)
             self._update_storage_card()
 
+    # เปิดหน้าค้นหาสื่อและรับผลลัพธ์ที่ผู้ใช้เลือกกลับมา
     def open_search(self):
         dialog = SearchDialog(self)
         if dialog.exec() and dialog.selected:
             self._apply_search_selection(dialog.selected)
 
+    # นำ URL รูปแบบไฟล์ และคุณภาพจากผลค้นหามาเติมในฟอร์มดาวน์โหลด
     def _apply_search_selection(self, selected):
         self.url_input.setText(selected["url"])
         self.fmt_combo.setCurrentText(selected.get("fmt", "mp4").upper())
@@ -575,9 +636,11 @@ class MainWindow(QMainWindow):
         self.quality_combo.setCurrentText("Best" if selected_quality == "best" else f"{selected_quality}p")
         self._navigate(0)
 
+    # เตรียมตัวเลือก Browser Cookies และไฟล์ cookies.txt ในรายการ
     def _populate_cookies_combo(self):
         self.cookies_combo.blockSignals(True)
         self.cookies_combo.clear()
+        # รายการ Browser ที่รองรับและตัวเลือกไม่ใช้ Cookies
         presets = [
             ("No cookies", ""),
             ("Chrome", "browser:chrome"),
@@ -602,6 +665,7 @@ class MainWindow(QMainWindow):
         self._last_cookies_index = index
         self.cookies_combo.blockSignals(False)
 
+    # จัดการการเปลี่ยนแหล่ง Cookies และบันทึกค่าที่ผู้ใช้เลือก
     def _on_cookies_changed(self, index):
         value = self.cookies_combo.itemData(index)
         if value == "__file__":
@@ -625,9 +689,11 @@ class MainWindow(QMainWindow):
         self._last_cookies_index = index
         self.settings.setValue("cookies_source", self.cookies_source)
 
+    # คืนค่าแหล่ง Cookies ปัจจุบัน หรือ None เมื่อไม่ได้ใช้งาน
     def _current_cookies(self):
         return self.cookies_source or None
 
+    # เริ่มงานดึงรายละเอียดสื่อใน Worker เพื่อไม่ให้หน้าจอหยุดตอบสนอง
     def fetch_info(self):
         url = self._validated_url()
         if not url:
@@ -639,16 +705,19 @@ class MainWindow(QMainWindow):
         self.fetcher.error.connect(self._on_info_error)
         self.fetcher.start()
 
+    # คืนสถานะปุ่มวิเคราะห์และแสดงรายละเอียดสื่อเมื่อดึงข้อมูลสำเร็จ
     def _show_info(self, info):
         self.btn_fetch_info.setEnabled(True)
         self.btn_fetch_info.setText("Analyze URL")
         MediaDetailsDialog(info, self).exec()
 
+    # คืนสถานะปุ่มและแจ้งสาเหตุเมื่อไม่สามารถวิเคราะห์ URL ได้
     def _on_info_error(self, error):
         self.btn_fetch_info.setEnabled(True)
         self.btn_fetch_info.setText("Analyze URL")
         QMessageBox.warning(self, "Unable to analyze link", error)
 
+    # ตรวจสอบข้อมูล สร้างแถวในคิว และเริ่มดาวน์โหลดผ่าน Worker
     def start_download(self):
         url = self._validated_url()
         if not url:
@@ -660,10 +729,12 @@ class MainWindow(QMainWindow):
             )
             return
 
+        # อ่านรูปแบบและคุณภาพที่ผู้ใช้เลือกก่อนสร้างรายการดาวน์โหลด
         fmt = self.fmt_combo.currentText().lower()
         quality = self.quality_combo.currentText().lower().replace("p", "")
         output_dir = self.output_dir
 
+        # เพิ่มแถวใหม่ในตารางเพื่อแสดงสถานะของ URL นี้
         row = self.queue_table.rowCount()
         self.queue_table.insertRow(row)
         self.queue_table.setRowHeight(row, 76)
@@ -711,6 +782,7 @@ class MainWindow(QMainWindow):
         self.queue_status_labels[url] = status_label
         self.queue_progress_bars[url] = progress
 
+        # สร้าง Worker แยกจาก UI เพื่อดาวน์โหลดโดยไม่ทำให้หน้าจอค้าง
         downloader = Downloader(
             url, output_dir, fmt=fmt, quality=quality, cookies=self._current_cookies()
         )
@@ -724,6 +796,7 @@ class MainWindow(QMainWindow):
         downloader.start()
         self._update_queue_count()
 
+    # ขอหยุด Worker ของ URL ที่ระบุและอัปเดตสถานะในหน้าจอ
     def _cancel(self, url):
         downloader = self.active_downloaders.pop(url, None)
         if downloader:
@@ -736,6 +809,7 @@ class MainWindow(QMainWindow):
             self.btn_download.setText("＋  Download")
             self._update_queue_count()
 
+    # ค้นหาแถวของรายการดาวน์โหลดจาก URL ที่ใช้เป็นรหัสอ้างอิง
     def _find_row_by_url(self, url):
         for row in range(self.queue_table.rowCount() - 1, -1, -1):
             item = self.queue_table.item(row, 0)
@@ -743,6 +817,7 @@ class MainWindow(QMainWindow):
                 return row
         return -1
 
+    # อัปเดตข้อความสถานะของรายการเมื่อ Downloader ส่งสถานะใหม่
     def _on_status_changed(self, url, message):
         label = self.queue_status_labels.get(url)
         if label:
@@ -750,6 +825,7 @@ class MainWindow(QMainWindow):
             label.setToolTip(message)
         self._update_queue_count()
 
+    # อัปเดตเปอร์เซ็นต์ ความเร็ว และแถบความคืบหน้าการดาวน์โหลด
     def _on_progress(self, url, percent, speed):
         if url not in self.queue_progress_bars:
             return
@@ -765,6 +841,7 @@ class MainWindow(QMainWindow):
             label.setText(f"Downloading · {percent}% · {rate}")
         self._update_queue_count()
 
+    # บันทึกข้อมูลไฟล์ที่ดาวน์โหลดสำเร็จ สร้างปุ่มเล่น และรีเฟรชข้อมูล
     def _on_finished(self, url, file_path, title, metadata):
         self.active_downloaders.pop(url, None)
         self.btn_download.setEnabled(True)
@@ -793,6 +870,7 @@ class MainWindow(QMainWindow):
                 status.setText("Completed")
                 status.setStyleSheet("color:#c4fb59;font-size:11px;")
 
+            # เลือกภาพตัวอย่างจาก Metadata เพื่อใช้แสดงในรายการสื่อ
             thumbnails = metadata.get("thumbnails") or []
             thumbnail = metadata.get("thumbnail") or next(
                 (item.get("url") for item in reversed(thumbnails)
@@ -831,6 +909,7 @@ class MainWindow(QMainWindow):
 
         self._update_queue_count()
 
+    # อัปเดตจำนวนรายการในคิวเมื่อมีส่วนแสดงจำนวนคิวเปิดใช้งาน
     def _update_queue_count(self):
         """Keep the queue badge in sync without status-filter controls."""
         if hasattr(self, "queue_count_badge") and hasattr(self, "queue_table"):
@@ -838,6 +917,7 @@ class MainWindow(QMainWindow):
                 f"{self.queue_table.rowCount()} items in queue"
             )
 
+    # จัดการข้อผิดพลาดจาก Downloader และแสดงทางเลือกให้ดูรายละเอียด
     def _on_failed(self, url, error):
         self.active_downloaders.pop(url, None)
         self.btn_download.setEnabled(True)
@@ -869,6 +949,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Library and history
     # ------------------------------------------------------------------
+    # สร้างหน้า My Library พร้อมตัวกรองชนิดสื่อและการจัดการ Playlist
     def _build_library_tab(self):
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -908,6 +989,7 @@ class MainWindow(QMainWindow):
         filter_row.addWidget(self.library_back_button)
         layout.addLayout(filter_row)
 
+        # ตารางคลังสื่อแสดงชื่อ ประเภท รูปแบบ ขนาด และปุ่มเล่น
         self.library_table = QTableWidget(0, 6)
         self.library_table.setHorizontalHeaderLabels(["", "FILE", "TYPE", "FORMAT", "SIZE", ""])
         header = self.library_table.horizontalHeader()
@@ -926,12 +1008,14 @@ class MainWindow(QMainWindow):
         return page
 
 
+    # เปลี่ยนตัวกรองรายการระหว่างสื่อทั้งหมด วิดีโอ และเสียง
     def _set_library_filter(self, filter_key):
         self.library_filter = filter_key
         for key, button in self.library_filter_buttons.items():
             button.setChecked(key == filter_key)
         self._apply_library_filter()
 
+    # ซ่อนรายการที่ไม่ตรงตัวกรองและคำนวณจำนวนรายการแต่ละประเภท
     def _apply_library_filter(self):
         counts = {"all": self.library_table.rowCount(), "video": 0, "audio": 0}
         for row in range(self.library_table.rowCount()):
@@ -947,6 +1031,7 @@ class MainWindow(QMainWindow):
         for key, button in self.library_filter_buttons.items():
             button.setText(f"{labels[key]}  {counts[key]}")
 
+    # สร้างหน้า History พร้อมตารางและปุ่มจัดการประวัติการดาวน์โหลด
     def _build_history_tab(self):
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -960,6 +1045,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(title)
         layout.addWidget(subtitle)
 
+        # ตารางประวัติแสดงข้อมูลไฟล์ รูปแบบ คุณภาพ วันที่ และคำสั่งจัดการ
         self.history_table = QTableWidget(0, 5)
         self.history_table.setHorizontalHeaderLabels(["FILE", "FORMAT", "QUALITY", "DATE", ""])
         self.history_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -1003,6 +1089,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(actions)
         return page
 
+    # กำหนดรูปแบบและพฤติกรรมมาตรฐานให้ตารางของแอป
     def _style_table(self, table):
         table.verticalHeader().setVisible(False)
         table.setShowGrid(False)
@@ -1011,12 +1098,14 @@ class MainWindow(QMainWindow):
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
+    # อ่านประวัติและคลังสื่อจากฐานข้อมูลแล้วแสดงข้อมูลลงในตาราง
     def _load_history(self):
         if not hasattr(self, "history_table"):
             return
         self.history_table.setRowCount(0)
         self.library_table.setRowCount(0)
 
+        # โหลดรายการประวัติที่ยังแสดงอยู่จากฐานข้อมูล
         history_records = self.db.get_history_downloads()
         for record in history_records:
             rid, url, title, fmt, quality, file_path, thumb, duration, status, created = record
@@ -1064,6 +1153,7 @@ class MainWindow(QMainWindow):
             actions_layout.addStretch()
             self.history_table.setCellWidget(row, 4, actions_widget)
 
+        # เลือกรายการจาก Playlist ที่เปิดอยู่ หรือจากคลังสื่อทั้งหมด
         if self.active_playlist_id is not None:
             library_records = self.db.get_playlist_items(self.active_playlist_id)
         else:
@@ -1117,6 +1207,7 @@ class MainWindow(QMainWindow):
             self.history_delete_all_button.setEnabled(self.history_table.rowCount() > 0)
         self._refresh_playlist_sidebar()
 
+    # รวบรวมรายการใน My Library ที่ผู้ใช้ทำเครื่องหมายเลือกไว้
     def _selected_library_records(self):
         selected = []
         for row in range(self.library_table.rowCount()):
@@ -1132,6 +1223,7 @@ class MainWindow(QMainWindow):
                     selected.append(record)
         return selected
 
+    # ตรวจสอบชนิดสื่อและเพิ่มรายการที่เลือกลง Playlist หรือสร้าง Playlist ใหม่
     def _add_selected_to_playlist(self):
         selected = self._selected_library_records()
         if not selected:
@@ -1141,6 +1233,7 @@ class MainWindow(QMainWindow):
             )
             return
 
+        # ตรวจว่ารายการที่เลือกเป็นสื่อชนิดเดียวกัน เพื่อป้องกัน Audio/Video ปะปนใน Playlist
         media_types = {
             self._media_type(record[5], record[3]).lower()
             for record in selected
@@ -1156,6 +1249,7 @@ class MainWindow(QMainWindow):
 
         media_type = next(iter(media_types))
         playlists = self.db.get_playlists(media_type)
+        # ให้ผู้ใช้เลือก Playlist เดิมหรือสร้าง Playlist ใหม่
         dialog = PlaylistDialog(media_type, len(selected), playlists, self)
         if dialog.exec() != dialog.DialogCode.Accepted:
             return
@@ -1196,6 +1290,7 @@ class MainWindow(QMainWindow):
         if self.active_playlist_id is not None:
             self._load_history()
 
+    # สร้างรายการ Playlist ใน Sidebar ใหม่ตามข้อมูลล่าสุดจากฐานข้อมูล
     def _refresh_playlist_sidebar(self):
         if not hasattr(self, "playlist_nav_layout"):
             return
@@ -1207,6 +1302,7 @@ class MainWindow(QMainWindow):
 
         self.playlist_nav_buttons = []
         all_playlists = self.db.get_playlists()
+        # แบ่ง Playlist ออกเป็นกลุ่ม Audio และ Video ใน Sidebar
         groups = (
             ("audio", "AUDIO PLAYLISTS", "♫"),
             ("video", "VIDEO PLAYLISTS", "▣"),
@@ -1235,6 +1331,7 @@ class MainWindow(QMainWindow):
             has_playlists and not bool(self._sidebar_compact)
         )
 
+    # เปิด Playlist ที่เลือกและแสดงเฉพาะสื่อภายใน Playlist นั้น
     def _open_playlist(self, playlist_id):
         playlist = self.db.get_playlist(playlist_id)
         if not playlist:
@@ -1253,6 +1350,7 @@ class MainWindow(QMainWindow):
         self._navigate(1)
         self._load_history()
 
+    # กลับจากมุมมอง Playlist ไปยังคลังสื่อทั้งหมด
     def _show_all_library(self):
         self.active_playlist_id = None
         self.library_title_label.setText("My library")
@@ -1262,12 +1360,14 @@ class MainWindow(QMainWindow):
         self._set_library_filter("all")
         self._load_history()
 
+    # เริ่มเล่นสื่อที่ผู้ใช้เลือกจากตาราง History
     def _play_from_history(self, row, column):
         item = self.history_table.item(row, 0)
         if item:
             record = item.data(Qt.ItemDataRole.UserRole)
             self._play_record_from_collection(record, self.db.get_history_downloads())
 
+    # เริ่มเล่นสื่อจากแถวที่ผู้ใช้ดับเบิลคลิกใน My Library
     def _play_library_row(self, row, column):
         item = self.library_table.item(row, 1)
         if item:
@@ -1280,6 +1380,7 @@ class MainWindow(QMainWindow):
             self._play_record_from_collection(record, collection)
 
 
+    # สร้างคิวจากไฟล์ที่ยังเล่นได้และเริ่มเล่นรายการที่ผู้ใช้เลือก
     def _play_record_from_collection(self, selected_record, records):
         """Play a selected item and keep the remaining collection as the player queue."""
         playable = [
@@ -1299,6 +1400,7 @@ class MainWindow(QMainWindow):
             return
         self.player.set_queue(playable, selected_index)
 
+    # ปรับเส้นทางไฟล์ให้อยู่ในรูปแบบมาตรฐานเพื่อใช้ตรวจสอบไฟล์ซ้ำ
     @staticmethod
     def _media_path_key(file_path):
         """Normalize a recorded media path for duplicate-reference checks."""
@@ -1311,6 +1413,7 @@ class MainWindow(QMainWindow):
         except (OSError, TypeError, ValueError):
             return None
 
+    # ลบเฉพาะไฟล์ธรรมดา โดยป้องกันการลบโฟลเดอร์และ Symbolic Link
     @staticmethod
     def _delete_media_file(file_path):
         """Delete one recorded media file, never a directory or symbolic link."""
@@ -1329,6 +1432,7 @@ class MainWindow(QMainWindow):
         except (OSError, RuntimeError, ValueError) as exc:
             return str(exc)
 
+    # แจ้งรายการไฟล์ที่ลบไม่สำเร็จพร้อมสาเหตุที่เกิดขึ้น
     def _show_media_delete_warnings(self, failures):
         if not failures:
             return
@@ -1342,6 +1446,7 @@ class MainWindow(QMainWindow):
             + details,
         )
 
+    # ตรวจสอบว่าเส้นทางไฟล์อยู่ภายในโฟลเดอร์ที่อนุญาตหรือไม่
     @staticmethod
     def _path_is_within_directory(file_path, directory):
         """Return True only when a resolved path is inside the selected download folder."""
@@ -1353,6 +1458,7 @@ class MainWindow(QMainWindow):
         except (OSError, RuntimeError, ValueError):
             return False
 
+    # ค้นหาไฟล์สื่อที่ไม่อยู่ในฐานข้อมูลและให้ผู้ใช้ตรวจสอบก่อนลบ
     def _clean_orphaned_media_files(self):
         """Let users review old, untracked media files left by earlier app versions."""
         media_filter = (
@@ -1369,11 +1475,13 @@ class MainWindow(QMainWindow):
         if not selected:
             return
 
+        # รวบรวมเส้นทางไฟล์ที่ฐานข้อมูลรู้จัก เพื่อป้องกันการลบไฟล์ใน Library
         tracked_paths = {
             self._media_path_key(record[5])
             for record in self.db.get_all_downloads()
             if record[5]
         }
+        # เก็บเฉพาะไฟล์ที่ไม่ถูกติดตาม อยู่ในโฟลเดอร์เป้าหมาย และเป็นไฟล์ปกติ
         eligible = []
         skipped = 0
         for raw_path in selected:
@@ -1402,6 +1510,7 @@ class MainWindow(QMainWindow):
         names = "\n".join(f"• {path.name}" for path in eligible[:8])
         if len(eligible) > 8:
             names += f"\n• and {len(eligible) - 8} more"
+        # ขอคำยืนยันจากผู้ใช้ก่อนลบไฟล์จริง เพราะการลบไม่สามารถย้อนกลับได้
         answer = QMessageBox.question(
             self,
             "Delete selected old media files?",
@@ -1414,6 +1523,7 @@ class MainWindow(QMainWindow):
         if answer != QMessageBox.StandardButton.Yes:
             return
 
+        # เก็บผลลัพธ์ของไฟล์ที่ลบไม่สำเร็จเพื่อนำไปแจ้งผู้ใช้
         failures = []
         for path in eligible:
             error = self._delete_media_file(path)
@@ -1429,6 +1539,7 @@ class MainWindow(QMainWindow):
                 f"{skipped} selected file(s) were protected and left untouched.",
             )
 
+    # นำรายการออกจาก History โดยเก็บไฟล์จริงใน My Library ไว้
     def _delete_history_item(self, download_id):
         record = next(
             (
@@ -1454,6 +1565,7 @@ class MainWindow(QMainWindow):
         self.db.hide_download_from_history(download_id)
         self._load_history()
 
+    # ล้างรายการ History ทั้งหมดโดยไม่ลบไฟล์สื่อที่ดาวน์โหลดไว้
     def _delete_all_history(self):
         records = self.db.get_history_downloads()
         if not records:
@@ -1476,7 +1588,9 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Utilities
     # ------------------------------------------------------------------
+    # คำนวณการใช้พื้นที่ดิสก์และอัปเดตข้อมูลพื้นที่จัดเก็บใน Sidebar
     def _update_storage_card(self):
+        # หากโฟลเดอร์ดาวน์โหลดไม่อยู่แล้ว ให้ไล่หาโฟลเดอร์แม่ที่ยังมีอยู่จริง
         target = self.output_dir
         while target and not os.path.exists(target):
             parent = os.path.dirname(target)
@@ -1484,6 +1598,7 @@ class MainWindow(QMainWindow):
                 break
             target = parent
         try:
+            # อ่านพื้นที่รวมและพื้นที่ที่ใช้ไปจากดิสก์ของโฟลเดอร์ปลายทาง
             usage = shutil.disk_usage(target or str(Path.home()))
             percent = int((usage.used / usage.total) * 100) if usage.total else 0
             self.storage_bar.setValue(percent)
@@ -1493,6 +1608,7 @@ class MainWindow(QMainWindow):
         except OSError:
             self.storage_usage.setText("Local storage information unavailable")
 
+    # จำแนกไฟล์ตามนามสกุลและรูปแบบว่าเป็นวิดีโอ เสียง หรือชนิดอื่น
     @staticmethod
     def _media_type(file_path, fmt=""):
         extension = os.path.splitext(str(file_path or ""))[1].lower()
@@ -1506,6 +1622,7 @@ class MainWindow(QMainWindow):
             return "AUDIO"
         return "OTHER"
 
+    # แปลงขนาดจาก Byte เป็นหน่วย KB, MB, GB หรือ TB เพื่อให้อ่านง่าย
     @staticmethod
     def _human_size(size):
         if not size:
@@ -1517,21 +1634,28 @@ class MainWindow(QMainWindow):
             value /= 1024
         return f"{value:.1f} TB"
 
+    # บันทึกสถานะเครื่องเล่นก่อนปิดหน้าต่างแอป
     def closeEvent(self, event):
         if hasattr(self, "player"):
             self.player.save_state()
         super().closeEvent(event)
 
+# เตรียม QApplication ตั้งค่าเครื่องมือสื่อ สร้างหน้าต่าง และรองรับ Smoke Test
 def main():
+    # ตรวจว่าถูกเรียกด้วยโหมด Smoke Test สำหรับตรวจสอบการเริ่มต้นแอปหรือไม่
     smoke_test = "--smoke-test" in sys.argv
+    # สร้าง QApplication ซึ่งเป็นตัวจัดการ Event Loop ของ Qt
     app = QApplication(sys.argv)
     app.setOrganizationName(ORGANIZATION_NAME)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(APP_VERSION)
     app.setWindowIcon(QIcon(str(resource_path("assets/velo-logo.svg"))))
+    # เตรียมตำแหน่ง FFmpeg และเครื่องมือสื่อก่อนเปิดหน้าต่างหลัก
     configure_media_tools()
     app.setStyle("Fusion")
+    # สร้างหน้าต่างหลักและประกอบ UI พร้อมข้อมูลเริ่มต้น
     window = MainWindow()
+    # โหมดตรวจสอบจะยืนยันจำนวนหน้า FFmpeg และไอคอน โดยไม่เปิดหน้าต่างให้ผู้ใช้
     if smoke_test:
         app.processEvents()
         if window.pages.count() != 4:
@@ -1546,6 +1670,7 @@ def main():
         if sys.stdout:
             print("Frozen application smoke test passed.", flush=True)
         os._exit(0)
+    # แสดงหน้าต่างหลักและเริ่มรับ Event จากผู้ใช้
     window.show()
     sys.exit(app.exec())
 
